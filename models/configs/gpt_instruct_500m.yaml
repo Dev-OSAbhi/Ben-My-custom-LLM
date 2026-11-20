@@ -1,0 +1,50 @@
+model:
+  name: gpt_instruct_500m
+  architecture: decoder_transformer
+  vocab_size: 16000
+  context_length: 2048
+  n_layers: 24
+  d_model: 1536
+  n_heads: 12
+  head_dim: 128
+  intermediate_size: 4096
+  norm: rmsnorm
+  activation: swiglu
+  positional_embedding: rope
+  tie_embeddings: true
+  attention_dropout: 0.0
+  residual_dropout: 0.0
+  embd_pdrop: 0.0
+  rope_theta: 10000.0
+  rope_scaling: null
+  bias: false
+  weight_tying: true
+
+training:
+  batch_size: 2
+  gradient_accumulation_steps: 32
+  max_steps: 10000
+  learning_rate: 1e-5
+  min_lr: 1e-6
+  warmup_steps: 100
+  weight_decay: 0.1
+  betas: [0.9, 0.95]
+  eps: 1e-8
+  grad_clip: 1.0
+  precision: bf16
+  compile: false
+  activation_checkpointing: false
+  eval_interval: 500
+  eval_steps: 50
+  log_interval: 5
+  save_interval: 1000
+  seed: 42
+  dataloader_num_workers: 4
+  prefetch_factor: 2
+
+data:
+  train_path: data/instruct_train.jsonl
+  val_path: data/instruct_val.jsonl
+  block_size: 2048
+  num_workers: 4
+  chat_template: "chatml"
