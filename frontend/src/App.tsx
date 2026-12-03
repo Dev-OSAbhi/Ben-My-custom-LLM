@@ -14,7 +14,9 @@ import styles from './App.module.css';
 function App() {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [selectedModelId, setSelectedModelId] = useState<string>('');
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 768 : false
+  );
   const [globalError, setGlobalError] = useState<string | null>(null);
 
   const messageListRef = useRef<any>(null);
@@ -65,6 +67,15 @@ function App() {
     else setGlobalError(null);
   }, [modelsError, chatError]);
 
+  useEffect(() => {
+    const mediaQuery = window.matchMedia('(max-width: 768px)');
+    const handleResize = (event: MediaQueryListEvent) => {
+      setIsSidebarCollapsed(event.matches);
+    };
+    mediaQuery.addEventListener('change', handleResize);
+    return () => mediaQuery.removeEventListener('change', handleResize);
+  }, []);
+
   const handleModelSelect = useCallback((modelId: string) => {
     setSelectedModelId(modelId);
   }, []);
@@ -72,11 +83,17 @@ function App() {
   const handleNewConversation = useCallback(() => {
     pendingUserMessageRef.current = null;
     setActiveConversationId(null);
+    if (window.innerWidth <= 768) {
+      setIsSidebarCollapsed(true);
+    }
   }, []);
 
   const handleSelectConversation = useCallback((id: string) => {
     setActiveConversationId(id);
     pendingUserMessageRef.current = null;
+    if (window.innerWidth <= 768) {
+      setIsSidebarCollapsed(true);
+    }
   }, []);
 
   const handleDeleteConversation = useCallback(
@@ -155,6 +172,14 @@ function App() {
       )}
 
       <div className={styles.layout}>
+        {!isSidebarCollapsed && (
+          <div
+            className={styles.mobileBackdrop}
+            onClick={() => setIsSidebarCollapsed(true)}
+            aria-hidden="true"
+          />
+        )}
+
         <Sidebar
           conversations={conversations}
           activeConversationId={activeConversationId}
@@ -172,6 +197,7 @@ function App() {
             selectedModelId={effectiveModelId}
             onModelSelect={handleModelSelect}
             disabled={isGenerating}
+            onOpenSidebar={() => setIsSidebarCollapsed(false)}
           />
 
           {showHomeScreen ? (

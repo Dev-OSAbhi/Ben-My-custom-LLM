@@ -35,3 +35,14 @@
   width: 18px;
   height: 18px;
 }
+
+.mobileSidebarButton {
+  display: none;
+  color: var(--fg);
+}
+
+@media (max-width: 768px) {
+  .mobileSidebarButton {
+    display: flex;
+  }
+}
