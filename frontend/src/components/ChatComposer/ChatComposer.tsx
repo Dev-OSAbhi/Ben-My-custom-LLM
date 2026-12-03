@@ -73,42 +73,34 @@ export function ChatComposer({
           />
         </div>
 
-        <div className={styles.toolbar}>
-          <div className={styles.toolbarLeft}>
-            <span className={styles.hint}>
-              Enter to send · Shift+Enter for new line
-            </span>
-          </div>
-
-          <div className={styles.toolbarRight}>
-            {isGenerating ? (
-              <button
-                type="button"
-                className={`${styles.circleButton} ${styles.stopButton}`}
-                onClick={onStop}
-                aria-label="Stop generation"
-                title="Stop generation"
-              >
-                <svg viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="7" y="7" width="10" height="10" rx="2" />
-                </svg>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={`${styles.circleButton} ${styles.sendButton}`}
-                onClick={handleSubmit}
-                disabled={!value.trim() || disabled}
-                aria-label="Send message"
-                title="Send message"
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="12" y1="19" x2="12" y2="5" />
-                  <polyline points="5 12 12 5 19 12" />
-                </svg>
-              </button>
-            )}
-          </div>
+        <div className={styles.toolbarRight}>
+          {isGenerating ? (
+            <button
+              type="button"
+              className={`${styles.circleButton} ${styles.stopButton}`}
+              onClick={onStop}
+              aria-label="Stop generation"
+              title="Stop generation"
+            >
+              <svg viewBox="0 0 24 24" fill="currentColor">
+                <rect x="7" y="7" width="10" height="10" rx="2" />
+              </svg>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`${styles.circleButton} ${styles.sendButton}`}
+              onClick={handleSubmit}
+              disabled={!value.trim() || disabled}
+              aria-label="Send message"
+              title="Send message"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="12" y1="19" x2="12" y2="5" />
+                <polyline points="5 12 12 5 19 12" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
     </div>

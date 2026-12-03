@@ -15,11 +15,14 @@
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 24px;
+  border-radius: 26px;
   box-shadow: var(--shadow-md);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 8px 10px 8px 18px;
 }
 
 .card:focus-within {
@@ -28,12 +31,15 @@
 }
 
 .heroCard {
-  min-height: 96px;
-  justify-content: space-between;
+  min-height: 0;
 }
 
 .inputWrapper {
-  padding: 14px 20px 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
+  display: flex;
+  align-items: center;
 }
 
 .textarea {
@@ -43,6 +49,7 @@
   color: var(--fg);
   background: transparent;
   min-height: 24px;
+  display: block;
   outline: none;
 }
 
@@ -58,29 +65,6 @@
 .textarea:disabled {
   opacity: 0.6;
   cursor: not-allowed;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 12px 10px 20px;
-}
-
-.toolbarLeft {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.hint {
-  font-size: 11.5px;
-  color: var(--fg-subtle);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .toolbarRight {
@@ -134,9 +118,5 @@
 @media (max-width: 640px) {
   .dockedWrapper {
     padding: 0 12px 14px;
-  }
-
-  .hint {
-    display: none;
   }
 }
