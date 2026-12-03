@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   width: 100vw;
   overflow: hidden;
   background: var(--bg);
@@ -58,11 +59,17 @@
 .homeContainer {
   flex: 1;
   overflow-y: auto;
+  scroll-behavior: smooth;
+  padding: 0 24px;
+}
+
+.homeHeroStage {
+  min-height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 24px 24px 72px;
+  padding: 24px 0 72px;
 }
 
 .homeInner {
@@ -107,7 +114,11 @@
 
 @media (max-width: 640px) {
   .homeContainer {
-    padding: 16px 14px 48px;
+    padding: 0 14px;
+  }
+
+  .homeHeroStage {
+    padding: 16px 0 48px;
   }
 
   .heroTitle {

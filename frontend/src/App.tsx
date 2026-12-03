@@ -7,6 +7,7 @@ import { ChatHeader } from './components/ChatHeader/ChatHeader';
 import { MessageList } from './components/MessageList/MessageList';
 import { ChatComposer } from './components/ChatComposer/ChatComposer';
 import { ErrorBanner } from './components/ErrorBanner/ErrorBanner';
+import { AboutSection } from './components/AboutSection/AboutSection';
 import { defaultGenerationConfig } from './services/api';
 import styles from './App.module.css';
 
@@ -175,18 +176,22 @@ function App() {
 
           {showHomeScreen ? (
             <div className={styles.homeContainer}>
-              <div className={styles.homeInner}>
-                <h1 className={styles.heroTitle}>What can I help with?</h1>
+              <div className={styles.homeHeroStage}>
+                <div className={styles.homeInner}>
+                  <h1 className={styles.heroTitle}>What can I help with?</h1>
 
-                <ChatComposer
-                  variant="hero"
-                  onSend={handleSendMessage}
-                  onStop={handleStopGeneration}
-                  isGenerating={isGenerating}
-                  disabled={models.length === 0}
-                  placeholder="Ask anything"
-                />
+                  <ChatComposer
+                    variant="hero"
+                    onSend={handleSendMessage}
+                    onStop={handleStopGeneration}
+                    isGenerating={isGenerating}
+                    disabled={models.length === 0}
+                    placeholder="Ask anything"
+                  />
+                </div>
               </div>
+
+              <AboutSection />
             </div>
           ) : (
             <>
