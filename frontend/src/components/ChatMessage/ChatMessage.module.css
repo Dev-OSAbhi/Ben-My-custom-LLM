@@ -1,0 +1,107 @@
+.message {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.user {
+  align-items: flex-end;
+}
+
+.assistant {
+  align-items: flex-start;
+}
+
+.messageHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.role {
+  font-size: 12px;
+  font-weight: var(--font-semibold);
+  color: var(--fg-secondary);
+}
+
+.modelTag {
+  font-size: 11px;
+  color: var(--fg-muted);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+}
+
+.statusDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.streaming {
+  background: var(--status-green);
+  animation: pulseDot 1.2s ease-in-out infinite;
+}
+
+.failed {
+  background: var(--error);
+}
+
+.cancelled {
+  background: var(--warning);
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+.messageContent {
+  font-size: var(--text-base);
+  line-height: var(--leading-relaxed);
+  color: var(--fg);
+  word-break: break-word;
+}
+
+.user .messageContent {
+  background: var(--bg-user-bubble);
+  border: 1px solid var(--border);
+  border-radius: 20px 20px 4px 20px;
+  padding: 10px 16px;
+  max-width: 78%;
+}
+
+.assistant .messageContent {
+  width: 100%;
+  padding: 2px 2px;
+}
+
+.messageContent pre {
+  margin: 14px 0;
+  padding: 14px 16px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-x: auto;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.messageContent code {
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+
+.messageContent pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  border-radius: 0;
+}
