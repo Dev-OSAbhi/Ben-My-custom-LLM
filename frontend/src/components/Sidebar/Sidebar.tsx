@@ -1,4 +1,5 @@
-import type { Conversation } from '../../types/chat';
+import React from 'react';
+import type { Conversation } from '../../types';
 import { EmptyState } from '../EmptyState/EmptyState';
 import styles from './Sidebar.module.css';
 
@@ -77,7 +78,14 @@ export function Sidebar({
                 aria-label="Close sidebar"
                 title="Close sidebar"
               >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
                   <rect x="3" y="4" width="18" height="16" rx="3" />
                   <line x1="9" y1="4" x2="9" y2="20" />
                 </svg>
@@ -89,12 +97,19 @@ export function Sidebar({
 
       <div className={styles.actionsSection}>
         <button
+          type="button"
           className={styles.navAction}
           onClick={onNewConversation}
           aria-label="New chat"
           title="New chat"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+          >
             <line x1="12" y1="5" x2="12" y2="19" />
             <line x1="5" y1="12" x2="19" y2="12" />
           </svg>
@@ -103,9 +118,15 @@ export function Sidebar({
       </div>
 
       <div className={styles.bodyContent}>
-
         <div className={styles.historyHeader}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           </svg>
           <span>Chats History</span>
@@ -113,17 +134,14 @@ export function Sidebar({
 
         <nav className={styles.list} aria-label="Conversation history">
           {loading ? (
-            <div className={styles.loading}>
+            <div className={styles.loading} aria-busy="true">
               <div className={styles.loadingItem} />
               <div className={styles.loadingItem} />
               <div className={styles.loadingItem} />
             </div>
           ) : conversations.length === 0 ? (
             <div className={styles.emptyWrapper}>
-              <EmptyState
-                title="No chats yet"
-                description="Start a new chat to begin"
-              />
+              <EmptyState title="No chats yet" description="Start a new chat to begin" />
             </div>
           ) : (
             <ul className={styles.conversationList} role="list">
@@ -142,10 +160,16 @@ export function Sidebar({
                           onSelectConversation(conversation.id);
                         }
                       }}
-                      aria-current={isActive ? 'true' : 'false'}
+                      aria-current={isActive ? 'page' : undefined}
                     >
-                      <span className={styles.conversationTitle}>{getTitle(conversation)}</span>
+                      <span
+                        className={styles.conversationTitle}
+                        title={conversation.title ?? undefined}
+                      >
+                        {getTitle(conversation)}
+                      </span>
                       <button
+                        type="button"
                         className={styles.deleteButton}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -154,7 +178,14 @@ export function Sidebar({
                         aria-label={`Delete ${getTitle(conversation)}`}
                         title="Delete chat"
                       >
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.8"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
                           <polyline points="3 6 5 6 21 6" />
                           <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
                         </svg>
