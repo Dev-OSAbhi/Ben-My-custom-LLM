@@ -40,7 +40,7 @@ export function ChatComposer({
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !eKeyHasShift(event)) {
       event.preventDefault();
       if (value.trim() && !isGenerating && !disabled) {
         onSend(value.trim());
@@ -57,7 +57,9 @@ export function ChatComposer({
   };
 
   return (
-    <div className={`${styles.wrapper} ${variant === 'hero' ? styles.heroWrapper : styles.dockedWrapper}`}>
+    <div
+      className={`${styles.wrapper} ${variant === 'hero' ? styles.heroWrapper : styles.dockedWrapper}`}
+    >
       <div className={`${styles.card} ${variant === 'hero' ? styles.heroCard : ''}`}>
         <div className={styles.inputWrapper}>
           <textarea
@@ -82,7 +84,7 @@ export function ChatComposer({
               aria-label="Stop generation"
               title="Stop generation"
             >
-              <svg viewBox="0 0 24 24" fill="currentColor">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <rect x="7" y="7" width="10" height="10" rx="2" />
               </svg>
             </button>
@@ -95,7 +97,15 @@ export function ChatComposer({
               aria-label="Send message"
               title="Send message"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
                 <line x1="12" y1="19" x2="12" y2="5" />
                 <polyline points="5 12 12 5 19 12" />
               </svg>
@@ -105,4 +115,8 @@ export function ChatComposer({
       </div>
     </div>
   );
+}
+
+function eKeyHasShift(event: React.KeyboardEvent<HTMLTextAreaElement>): boolean {
+  return event.shiftKey;
 }
