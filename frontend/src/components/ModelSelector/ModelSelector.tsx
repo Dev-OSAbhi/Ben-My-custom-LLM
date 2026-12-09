@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import type { Model } from '../../types/model';
+import type { Model } from '../../types';
 import styles from './ModelSelector.module.css';
 
 interface ModelSelectorProps {
@@ -7,10 +7,18 @@ interface ModelSelectorProps {
   selectedModelId: string;
   onSelect: (modelId: string) => void;
   disabled?: boolean;
+  switchingModelId?: string | null;
   placement?: 'up' | 'down';
 }
 
-export function ModelSelector({ models, selectedModelId, onSelect, disabled, placement = 'up' }: ModelSelectorProps) {
+export function ModelSelector({
+  models,
+  selectedModelId,
+  onSelect,
+  disabled,
+  switchingModelId = null,
+  placement = 'up',
+}: ModelSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -35,17 +43,31 @@ export function ModelSelector({ models, selectedModelId, onSelect, disabled, pla
         setIsOpen(false);
         triggerRef.current?.focus();
         break;
-      case 'ArrowDown':
+      case 'ArrowDown': {
         event.preventDefault();
-        if (!isOpen) setIsOpen(true);
+        if (!isOpen) {
+          setIsOpen(true);
+          setHoveredId(selectedModelId || models[0]?.model_id || null);
+        } else if (models.length > 0) {
+          const idx = models.findIndex((m) => m.model_id === hoveredId);
+          const nextIdx = (idx + 1) % models.length;
+          setHoveredId(models[nextIdx].model_id);
+        }
         break;
-      case 'ArrowUp':
+      }
+      case 'ArrowUp': {
         event.preventDefault();
-        if (isOpen) setIsOpen(false);
+        if (isOpen && models.length > 0) {
+          const idx = models.findIndex((m) => m.model_id === hoveredId);
+          const prevIdx = (idx - 1 + models.length) % models.length;
+          setHoveredId(models[prevIdx].model_id);
+        }
         break;
+      }
       case 'Enter':
       case ' ':
         if (isOpen && hoveredId) {
+          event.preventDefault();
           onSelect(hoveredId);
           setIsOpen(false);
         }
@@ -63,7 +85,7 @@ export function ModelSelector({ models, selectedModelId, onSelect, disabled, pla
 
   if (models.length === 0) {
     return (
-      <button className={`${styles.trigger} ${styles.empty}`} disabled>
+      <button type="button" className={`${styles.trigger} ${styles.empty}`} disabled>
         <span className={styles.placeholder}>No models</span>
       </button>
     );
@@ -82,9 +104,22 @@ export function ModelSelector({ models, selectedModelId, onSelect, disabled, pla
         aria-label="Select model"
       >
         <span className={styles.modelInfo}>
-          <span className={styles.modelName}>{selectedModel?.display_name || 'Select model'}</span>
+          <span className={styles.modelName}>
+            {switchingModelId
+              ? 'Loading model...'
+              : selectedModel?.display_name || 'Select model'}
+          </span>
         </span>
-        <svg className={`${styles.chevron} ${isOpen ? styles.rotated : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <svg
+          className={`${styles.chevron} ${isOpen ? styles.rotated : ''}`}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
           <polyline points="6 9 12 15 18 9" />
         </svg>
       </button>
@@ -107,9 +142,9 @@ export function ModelSelector({ models, selectedModelId, onSelect, disabled, pla
                   setIsOpen(false);
                 }
               }}
+              onKeyDown={(e) => handleOptionKeyDown(e, model.model_id)}
               onMouseEnter={() => setHoveredId(model.model_id)}
               onMouseLeave={() => setHoveredId(null)}
-              onKeyDown={(e) => handleOptionKeyDown(e, model.model_id)}
               disabled={!model.is_active}
               role="option"
               aria-selected={model.model_id === selectedModelId}
@@ -118,18 +153,27 @@ export function ModelSelector({ models, selectedModelId, onSelect, disabled, pla
                 <span className={styles.optionName}>{model.display_name}</span>
                 {model.parameter_count > 1e6 && (
                   <span className={styles.optionParamCount}>
-                    {(model.parameter_count / 1e6).toFixed(0)}M params · {model.training_stage === 'instruction_tuned' ? 'Instruct' : 'Base'}
+                    {(model.parameter_count / 1e6).toFixed(0)}M params ·{' '}
+                    {model.training_stage === 'instruction_tuned' ? 'Instruct' : 'Base'}
+                    {model.loaded ? ' · Loaded' : ''}
                   </span>
                 )}
               </div>
               {model.model_id === selectedModelId && (
-                <svg className={styles.checkIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <svg
+                  className={styles.checkIcon}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
                   <polyline points="20 6 9 17 4 12" />
                 </svg>
               )}
-              {!model.is_active && (
-                <span className={styles.unavailableLabel}>Unavailable</span>
-              )}
+              {!model.is_active && <span className={styles.unavailableLabel}>Unavailable</span>}
             </button>
           ))}
         </div>

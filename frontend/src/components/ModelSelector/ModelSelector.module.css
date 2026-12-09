@@ -59,7 +59,7 @@
   bottom: calc(100% + 8px);
   right: 0;
   min-width: 248px;
-  background: rgba(26, 27, 31, 0.94);
+  background: var(--bg-card);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border);
