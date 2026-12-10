@@ -1,224 +1,247 @@
+// Chat hook for managing active conversation messages, streaming, and cancellation
+
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { api } from '../services/api';
-import { createChatStream } from '../services/stream';
-import type { ChatRequest, GenerationConfig, Message } from '../types/chat';
+import { DEFAULT_GENERATION_PARAMS } from '../types';
+import type { ChatRequest, GenerationParams, Message } from '../types';
 
-interface UseChatOptions {
+export interface UseChatOptions {
   model: string;
-  generationConfig: GenerationConfig;
+  conversationId?: string;
   onConversationCreate?: (conversationId: string) => void;
   onMessageComplete?: (message: Message) => void;
 }
 
-// Mock responses for demo mode
-const mockResponses: Record<string, string> = {
-  'binary search': 'Binary search is a divide-and-conquer algorithm that finds the position of a target value within a sorted array. It works by repeatedly dividing the search interval in half.\n\n**Algorithm steps:**\n1. Start with the middle element\n2. If target equals middle, return index\n3. If target < middle, search left half\n4. If target > middle, search right half\n5. Repeat until found or interval empty\n\n**Time complexity:** O(log n)\n**Space complexity:** O(1) iterative, O(log n) recursive',
-  'hello': 'Hello! How can I help you today?',
-  'quantum': 'Quantum computing uses quantum bits (qubits) that can exist in superposition, allowing them to represent both 0 and 1 simultaneously. This enables parallel computation on an exponential scale.',
-  'neural network': 'A neural network is a series of algorithms that endeavors to recognize underlying relationships in a set of data through a process that mimics the way the human brain operates.',
-  'default': 'This is a simulated response from the LLM. The backend is not currently running, so this is mock data for UI demonstration purposes. In a real scenario, the model would generate a response based on your input.',
-};
-
-function getMockResponse(message: string): string {
-  const lower = message.toLowerCase();
-  for (const [key, response] of Object.entries(mockResponses)) {
-    if (lower.includes(key)) {
-      return response;
-    }
-  }
-  return mockResponses.default;
+export interface UseChatReturn {
+  messages: Message[];
+  isGenerating: boolean;
+  isLoadingMessages: boolean;
+  error: Error | null;
+  sendMessage: (content: string, generationParams?: Partial<GenerationParams>) => Promise<void>;
+  cancelGeneration: () => void;
+  clearError: () => void;
+  setMessages: (messages: Message[]) => void;
+  conversationId: string | undefined;
 }
 
-function simulateStreaming(text: string, onToken: (text: string) => void, onDone: (reason: string) => void, signal?: AbortSignal) {
-  const words = text.split(/(\s+)/);
-  let index = 0;
-
-  const stream = () => {
-    if (signal?.aborted) {
-      onDone('cancelled');
-      return;
-    }
-
-    if (index < words.length) {
-      onToken(words[index]);
-      index++;
-      // Random delay between 20-80ms for realistic streaming effect
-      setTimeout(stream, Math.random() * 60 + 20);
-    } else {
-      onDone('stop');
-    }
-  };
-
-  stream();
-}
-
-export function useChat({ model, generationConfig, onConversationCreate, onMessageComplete }: UseChatOptions) {
+export function useChat({
+  model,
+  conversationId: initialConversationId,
+  onConversationCreate,
+  onMessageComplete,
+}: UseChatOptions): UseChatReturn {
+  const [messages, setMessages] = useState<Message[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  const eventSourceRef = useRef<EventSource | null>(null);
-  const currentConversationIdRef = useRef<string | null>(null);
-  const currentAssistantMessageIdRef = useRef<string | null>(null);
-  const accumulatedTextRef = useRef<string>('');
+  const [isLoadingMessages, setIsLoadingMessages] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const [conversationId, setConversationId] = useState<string | undefined>(initialConversationId);
 
-  const stopGeneration = useCallback(() => {
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const currentGenerationIdRef = useRef<string | null>(null);
+  const skipNextLoadRef = useRef(false);
+
+  // Keep internal conversationId synchronized when parent selects a conversation or resets to new chat
+  useEffect(() => {
+    setConversationId(initialConversationId);
+  }, [initialConversationId]);
+
+  const clearError = useCallback(() => {
+    setError(null);
+  }, []);
+
+  const cancelGeneration = useCallback(() => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
     }
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
+    if (currentGenerationIdRef.current) {
+      api.cancelGeneration(currentGenerationIdRef.current).catch(() => {});
     }
     setIsGenerating(false);
   }, []);
 
   const sendMessage = useCallback(
-    async (
-      message: string,
-      conversationId: string | null,
-      addUserMessage: (msg: Message) => void,
-      addAssistantMessage: (msg: Message) => string, // returns message ID
-      updateAssistantMessage: (id: string, updates: Partial<Message>) => void
-    ) => {
-      if (isGenerating) return;
+    async (content: string, generationParams?: Partial<GenerationParams>) => {
+      if (isGenerating || !content.trim() || !model) return;
 
       setError(null);
       setIsGenerating(true);
 
-      abortControllerRef.current = new AbortController();
-      const signal = abortControllerRef.current.signal;
-      accumulatedTextRef.current = '';
-
-      // Create user message
+      const activeConvId = conversationId;
       const userMessage: Message = {
         id: crypto.randomUUID(),
-        conversation_id: conversationId || '',
+        conversation_id: activeConvId || '',
         role: 'user',
-        content: message,
+        content: content.trim(),
         status: 'complete',
+        model_key: model,
+        prompt_tokens: null,
+        completion_tokens: null,
+        total_tokens: null,
+        generation_time_ms: null,
+        error_message: null,
+        metadata: null,
         created_at: new Date().toISOString(),
       };
-      addUserMessage(userMessage);
 
-      // Create assistant message placeholder
-      const assistantMessageId = addAssistantMessage({
+      const assistantMessage: Message = {
         id: crypto.randomUUID(),
-        conversation_id: conversationId || '',
+        conversation_id: activeConvId || '',
         role: 'assistant',
         content: '',
         status: 'streaming',
         model_key: model,
+        prompt_tokens: null,
+        completion_tokens: null,
+        total_tokens: null,
+        generation_time_ms: null,
+        error_message: null,
+        metadata: null,
         created_at: new Date().toISOString(),
-      });
-      currentAssistantMessageIdRef.current = assistantMessageId;
+      };
+
+      setMessages((prev) => [...prev, userMessage, assistantMessage]);
+
+      abortControllerRef.current = new AbortController();
+      let fullResponse = '';
+      let resolvedConversationId = activeConvId;
 
       try {
-        // First, send the request to create the generation
         const request: ChatRequest = {
           model,
-          conversation_id: conversationId || undefined,
-          message,
-          generation: generationConfig,
+          conversation_id: activeConvId,
+          message: content.trim(),
+          generation: {
+            ...DEFAULT_GENERATION_PARAMS,
+            ...generationParams,
+          },
+          stream: true,
         };
 
-        const response = await api.sendMessage(request);
-        currentConversationIdRef.current = response.conversation_id;
-
-        if (!conversationId && onConversationCreate) {
-          onConversationCreate(response.conversation_id);
-        }
-
-        // Now start streaming
-        eventSourceRef.current = createChatStream(
-          response.conversation_id,
-          model,
-          message,
-          generationConfig,
-          {
-            onToken: (text: string) => {
-              accumulatedTextRef.current += text;
-              updateAssistantMessage(assistantMessageId, { content: accumulatedTextRef.current });
-            },
-            onDone: (finishReason) => {
-              setIsGenerating(false);
-              updateAssistantMessage(assistantMessageId, {
-                status: finishReason === 'cancelled' ? 'cancelled' : 'complete',
-              });
-
-              // Notify completion
-              if (onMessageComplete) {
-                onMessageComplete({
-                  id: assistantMessageId,
-                  conversation_id: response.conversation_id,
-                  role: 'assistant',
-                  content: accumulatedTextRef.current,
-                  status: finishReason === 'cancelled' ? 'cancelled' : 'complete',
-                  model_key: model,
-                  created_at: new Date().toISOString(),
-                });
-              }
-            },
-            onError: (err) => {
-              setError(err);
-              setIsGenerating(false);
-              updateAssistantMessage(assistantMessageId, { status: 'failed' });
-            },
-          },
-          signal
-        );
-      } catch (err) {
-        // Backend unavailable - simulate streaming with mock response
-        console.warn('Backend unavailable, simulating streaming:', err);
-
-        // Generate mock conversation ID if needed
-        if (!conversationId && onConversationCreate) {
-          const mockConvId = `conv-${Date.now()}`;
-          onConversationCreate(mockConvId);
-          currentConversationIdRef.current = mockConvId;
-        }
-
-        // Get mock response based on message content
-        const mockResponse = getMockResponse(message);
-
-        // Simulate streaming
-        simulateStreaming(
-          mockResponse,
-          (text: string) => {
-            accumulatedTextRef.current += text;
-            updateAssistantMessage(assistantMessageId, { content: accumulatedTextRef.current });
-          },
-          (finishReason) => {
-            setIsGenerating(false);
-            updateAssistantMessage(assistantMessageId, {
-              status: finishReason === 'cancelled' ? 'cancelled' : 'complete',
-            });
-
-            if (onMessageComplete && currentConversationIdRef.current) {
-              onMessageComplete({
-                id: assistantMessageId,
-                conversation_id: currentConversationIdRef.current,
-                role: 'assistant',
-                content: accumulatedTextRef.current,
-                status: finishReason === 'cancelled' ? 'cancelled' : 'complete',
-                model_key: model,
-                created_at: new Date().toISOString(),
-              });
+        await api.chatStream(
+          request,
+          (chunk) => {
+            if (chunk.generation_id) {
+              currentGenerationIdRef.current = chunk.generation_id;
+            }
+            if (!resolvedConversationId && chunk.conversation_id) {
+              resolvedConversationId = chunk.conversation_id;
+              skipNextLoadRef.current = true;
+              setConversationId(chunk.conversation_id);
+              onConversationCreate?.(chunk.conversation_id);
+            }
+            if (chunk.text) {
+              fullResponse += chunk.text;
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === assistantMessage.id
+                    ? {
+                        ...msg,
+                        conversation_id: resolvedConversationId || msg.conversation_id,
+                        content: fullResponse,
+                      }
+                    : msg
+                )
+              );
             }
           },
-          signal
+          undefined,
+          (finalChunk) => {
+            const finalStatus =
+              finalChunk?.finish_reason === 'cancelled' ? 'cancelled' : 'complete';
+            const completed: Message = {
+              ...assistantMessage,
+              conversation_id: resolvedConversationId || '',
+              content: fullResponse,
+              status: finalStatus,
+              prompt_tokens: finalChunk?.prompt_tokens ?? null,
+              completion_tokens: finalChunk?.completion_tokens ?? null,
+              total_tokens:
+                finalChunk?.prompt_tokens != null && finalChunk?.completion_tokens != null
+                  ? finalChunk.prompt_tokens + finalChunk.completion_tokens
+                  : null,
+            };
+
+            setMessages((prev) =>
+              prev.map((msg) => (msg.id === assistantMessage.id ? completed : msg))
+            );
+            onMessageComplete?.(completed);
+          },
+          abortControllerRef.current.signal
         );
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === assistantMessage.id
+                ? { ...msg, content: fullResponse, status: 'cancelled' }
+                : msg
+            )
+          );
+        } else {
+          const message = err instanceof Error ? err.message : 'Generation failed';
+          setMessages((prev) =>
+            prev.map((msg) =>
+              msg.id === assistantMessage.id
+                ? { ...msg, content: fullResponse, status: 'failed', error_message: message }
+                : msg
+            )
+          );
+          setError(err instanceof Error ? err : new Error(message));
+        }
+      } finally {
+        setIsGenerating(false);
+        abortControllerRef.current = null;
+        currentGenerationIdRef.current = null;
       }
     },
-    [model, generationConfig, isGenerating, onConversationCreate, onMessageComplete]
+    [model, conversationId, isGenerating, onConversationCreate, onMessageComplete]
   );
 
-  // Cleanup on unmount
+  // Load conversation messages when switching to an existing conversation
   useEffect(() => {
-    return () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-      }
-    };
-  }, []);
+    if (!conversationId) {
+      setMessages([]);
+      return;
+    }
+    if (skipNextLoadRef.current) {
+      skipNextLoadRef.current = false;
+      return;
+    }
 
-  return { sendMessage, stopGeneration, isGenerating, error };
+    let cancelled = false;
+    setIsLoadingMessages(true);
+    api
+      .getConversation(conversationId, true)
+      .then((conv) => {
+        if (!cancelled) {
+          setMessages(conv.messages || []);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err : new Error('Failed to load conversation'));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingMessages(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [conversationId]);
+
+  return {
+    messages,
+    isGenerating,
+    isLoadingMessages,
+    error,
+    sendMessage,
+    cancelGeneration,
+    clearError,
+    setMessages,
+    conversationId,
+  };
 }

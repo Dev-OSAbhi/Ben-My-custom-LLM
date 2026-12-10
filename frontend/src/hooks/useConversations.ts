@@ -1,127 +1,142 @@
+// Conversations hook for managing conversation list and CRUD
+
 import { useState, useEffect, useCallback } from 'react';
 import { api } from '../services/api';
-import type { Conversation, Message } from '../types/chat';
-import { mockConversations, mockMessages } from '../data/mock';
+import type {
+  Conversation,
+  CreateConversationRequest,
+  UpdateConversationRequest,
+} from '../types';
 
-export function useConversations() {
+interface UseConversationsOptions {
+  modelKey?: string;
+  autoLoad?: boolean;
+}
+
+export interface UseConversationsReturn {
+  conversations: Conversation[];
+  loading: boolean;
+  error: Error | null;
+  total: number;
+  limit: number;
+  offset: number;
+  loadMore: () => Promise<void>;
+  createConversation: (request: CreateConversationRequest) => Promise<Conversation>;
+  updateConversation: (id: string, request: UpdateConversationRequest) => Promise<Conversation>;
+  deleteConversation: (id: string) => Promise<void>;
+  refresh: () => Promise<void>;
+  clearError: () => void;
+  hasMore: boolean;
+}
+
+export function useConversations({
+  modelKey,
+  autoLoad = true,
+}: UseConversationsOptions = {}): UseConversationsReturn {
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const [total, setTotal] = useState(0);
+  const [limit] = useState(50);
+  const [offset, setOffset] = useState(0);
 
-  const fetchConversations = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await api.listConversations();
-      setConversations(data);
-    } catch (err) {
-      // Fall back to mock data when backend is not available
-      console.warn('Backend unavailable, using mock conversations:', err);
-      setConversations(mockConversations);
-      setError(null);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const clearError = useCallback(() => setError(null), []);
 
-  useEffect(() => {
-    fetchConversations();
-  }, [fetchConversations]);
+  const fetchConversations = useCallback(
+    async (targetOffset = 0, append = false) => {
+      try {
+        setLoading(true);
+        setError(null);
 
-  const createConversation = useCallback(async (title?: string, modelKey?: string) => {
-    try {
-      const conversation = await api.createConversation(title, modelKey);
-      setConversations((prev) => [conversation, ...prev]);
-      return conversation;
-    } catch (err) {
-      // Fallback: create a mock conversation locally
-      console.warn('Backend unavailable, creating mock conversation:', err);
-      const newConversation: Conversation = {
-        id: `conv-${Date.now()}`,
-        title: title || 'New conversation',
-        model_key: modelKey || 'gpt-instruct',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        message_count: 0,
-      };
-      setConversations((prev) => [newConversation, ...prev]);
-      return newConversation;
-    }
-  }, []);
+        const response = await api.getConversations(limit, targetOffset, modelKey);
+        if (append) {
+          setConversations((prev) => [...prev, ...response.conversations]);
+          setOffset(targetOffset + response.conversations.length);
+        } else {
+          setConversations(response.conversations);
+          setOffset(response.conversations.length);
+        }
+        setTotal(response.total);
+      } catch (err) {
+        setError(err instanceof Error ? err : new Error('Failed to load conversations'));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [modelKey, limit]
+  );
 
-  const deleteConversation = useCallback(async (id: string) => {
+  const loadMore = useCallback(async () => {
+    if (loading || conversations.length >= total) return;
+    await fetchConversations(offset, true);
+  }, [fetchConversations, loading, conversations.length, total, offset]);
+
+  const createConversation = useCallback(
+    async (request: CreateConversationRequest): Promise<Conversation> => {
+      try {
+        const conversation = await api.createConversation(request);
+        setConversations((prev) => [conversation, ...prev]);
+        setTotal((prev) => prev + 1);
+        return conversation;
+      } catch (err) {
+        const errorObj = err instanceof Error ? err : new Error('Failed to create conversation');
+        setError(errorObj);
+        throw errorObj;
+      }
+    },
+    []
+  );
+
+  const updateConversation = useCallback(
+    async (id: string, request: UpdateConversationRequest): Promise<Conversation> => {
+      try {
+        const conversation = await api.updateConversation(id, request);
+        setConversations((prev) => prev.map((c) => (c.id === id ? conversation : c)));
+        return conversation;
+      } catch (err) {
+        const errorObj = err instanceof Error ? err : new Error('Failed to update conversation');
+        setError(errorObj);
+        throw errorObj;
+      }
+    },
+    []
+  );
+
+  const deleteConversation = useCallback(async (id: string): Promise<void> => {
     try {
       await api.deleteConversation(id);
+      setConversations((prev) => prev.filter((c) => c.id !== id));
+      setTotal((prev) => Math.max(0, prev - 1));
     } catch (err) {
-      console.warn('Backend unavailable, deleting locally:', err);
+      const errorObj = err instanceof Error ? err : new Error('Failed to delete conversation');
+      setError(errorObj);
+      throw errorObj;
     }
-    setConversations((prev) => prev.filter((c) => c.id !== id));
   }, []);
+
+  const refresh = useCallback(async () => {
+    await fetchConversations(0, false);
+  }, [fetchConversations]);
+
+  useEffect(() => {
+    if (autoLoad) {
+      fetchConversations(0, false);
+    }
+  }, [fetchConversations, autoLoad]);
 
   return {
     conversations,
     loading,
     error,
-    refetch: fetchConversations,
+    total,
+    limit,
+    offset,
+    loadMore,
     createConversation,
+    updateConversation,
     deleteConversation,
-  };
-}
-
-export function useConversation(id: string | null) {
-  const [conversation, setConversation] = useState<Conversation | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const fetchConversation = useCallback(async () => {
-    if (!id) return;
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await api.getConversation(id);
-      setConversation(data.conversation);
-      setMessages(data.messages);
-    } catch (err) {
-      // Fall back to mock data
-      console.warn('Backend unavailable, using mock conversation:', err);
-      const mockConv = mockConversations.find((c) => c.id === id);
-      if (mockConv) {
-        setConversation(mockConv);
-        setMessages(mockMessages[id] || []);
-      }
-      setError(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    fetchConversation();
-  }, [fetchConversation]);
-
-  const addMessage = useCallback((message: Message) => {
-    setMessages((prev) => [...prev, message]);
-  }, []);
-
-  const updateMessage = useCallback((id: string, updates: Partial<Message>) => {
-    setMessages((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, ...updates } : m))
-    );
-  }, []);
-
-  const replaceMessage = useCallback((id: string, message: Message) => {
-    setMessages((prev) => prev.map((m) => (m.id === id ? message : m)));
-  }, []);
-
-  return {
-    conversation,
-    messages,
-    loading,
-    error,
-    refetch: fetchConversation,
-    addMessage,
-    updateMessage,
-    replaceMessage,
+    refresh,
+    clearError,
+    hasMore: conversations.length < total,
   };
 }

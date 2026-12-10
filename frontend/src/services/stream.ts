@@ -1,10 +1,10 @@
-import type { StreamEvent } from '../types/chat';
+import type { ChatStreamChunk, GenerationParams } from '../types';
 
-export type StreamCallbacks = {
+export interface StreamCallbacks {
   onToken?: (text: string) => void;
   onDone?: (finishReason: string) => void;
   onError?: (error: string) => void;
-};
+}
 
 export function createEventSource(
   url: string,
@@ -15,7 +15,7 @@ export function createEventSource(
 
   eventSource.addEventListener('token', (event) => {
     try {
-      const data = JSON.parse(event.data) as StreamEvent['data'];
+      const data = JSON.parse((event as MessageEvent).data) as ChatStreamChunk;
       if (data.text) {
         callbacks.onToken?.(data.text);
       }
@@ -26,7 +26,7 @@ export function createEventSource(
 
   eventSource.addEventListener('done', (event) => {
     try {
-      const data = JSON.parse(event.data) as StreamEvent['data'];
+      const data = JSON.parse((event as MessageEvent).data) as ChatStreamChunk;
       callbacks.onDone?.(data.finish_reason || 'stop');
     } catch {
       callbacks.onDone?.('stop');
@@ -37,7 +37,7 @@ export function createEventSource(
   eventSource.addEventListener('error', (event) => {
     if (event instanceof MessageEvent) {
       try {
-        const data = JSON.parse(event.data) as StreamEvent['data'];
+        const data = JSON.parse(event.data) as ChatStreamChunk;
         callbacks.onError?.(data.error || 'Stream error');
       } catch {
         callbacks.onError?.('Stream error');
@@ -61,7 +61,7 @@ export function createChatStream(
   conversationId: string | undefined,
   model: string,
   message: string,
-  generationConfig: any,
+  generationConfig: Partial<GenerationParams>,
   callbacks: StreamCallbacks,
   signal?: AbortSignal
 ): EventSource {
@@ -72,6 +72,5 @@ export function createChatStream(
     generation: JSON.stringify(generationConfig),
   });
 
-  const url = `/api/chat/stream?${params.toString()}`;
-  return createEventSource(url, callbacks, signal);
+  return createEventSource(`/api/chat/stream?${params.toString()}`, callbacks, signal);
 }
