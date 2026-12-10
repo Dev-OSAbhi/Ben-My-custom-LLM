@@ -1,1 +1,27 @@
-node_modules
+# Node / Frontend
+node_modules/
+frontend/dist/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+
+# Environments & Secrets
+.env
+backend/.env
+frontend/.env
+.venv/
+
+# Model artifacts, datasets & outputs
+artifacts/
+/data/
+logs/
+results/
+*.pt
+*.bin
+*.db

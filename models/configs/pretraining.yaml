@@ -1,0 +1,73 @@
+# Pretraining configuration
+experiment:
+  name: gpt-base-500m-pretrain
+  project: llm-studio
+  tags: [pretraining, gpt, 500m]
+  notes: "Pretraining GPT-base 500M from random initialization on Wikipedia"
+
+model:
+  config_path: configs/gpt_base_500m.yaml
+  init_from: scratch  # scratch, resume, or pretrained
+  resume_path: null
+
+optimizer:
+  name: adamw
+  lr: 3e-4
+  min_lr: 3e-5
+  betas: [0.9, 0.95]
+  eps: 1e-8
+  weight_decay: 0.1
+  fused: true
+
+scheduler:
+  name: cosine_with_warmup
+  warmup_steps: 2000
+  max_steps: 100000
+
+training:
+  batch_size: 4
+  gradient_accumulation_steps: 16
+  max_steps: 100000
+  grad_clip: 1.0
+  precision: bf16
+  compile: false
+  activation_checkpointing: false
+  seed: 42
+
+data:
+  train_path: data/train.bin
+  val_path: data/val.bin
+  block_size: 2048
+  num_workers: 4
+  prefetch_factor: 2
+  pin_memory: true
+  drop_last: true
+
+eval:
+  interval: 1000
+  steps: 100
+  batch_size: 4
+
+logging:
+  interval: 10
+  level: INFO
+  log_dir: logs/pretrain
+  use_wandb: false
+  wandb_project: llm-studio
+  wandb_entity: null
+
+checkpoint:
+  interval: 5000
+  keep_last_n: 3
+  keep_best_n: 1
+  save_dir: artifacts/gpt-base
+  save_optimizer: true
+  save_scheduler: true
+  save_rng: true
+
+system:
+  device: cuda
+  dtype: bfloat16
+  tf32: true
+  cudnn_benchmark: true
+  num_workers: 4

@@ -1,0 +1,83 @@
+# Instruction fine-tuning configuration
+experiment:
+  name: gpt-instruct-500m-finetune
+  project: llm-studio
+  tags: [instruction-tuning, gpt, 500m]
+  notes: "Instruction fine-tuning GPT-instruct 500M from base checkpoint"
+
+model:
+  config_path: configs/gpt_instruct_500m.yaml
+  init_from: pretrained
+  base_checkpoint_path: artifacts/gpt-base/model.pt
+  load_optimizer: false
+  load_scheduler: false
+  strict_load: true
+
+optimizer:
+  name: adamw
+  lr: 1e-5
+  min_lr: 1e-6
+  betas: [0.9, 0.95]
+  eps: 1e-8
+  weight_decay: 0.1
+  fused: true
+
+scheduler:
+  name: cosine_with_warmup
+  warmup_steps: 100
+  max_steps: 10000
+
+training:
+  batch_size: 2
+  gradient_accumulation_steps: 32
+  max_steps: 10000
+  grad_clip: 1.0
+  precision: bf16
+  compile: false
+  activation_checkpointing: false
+  seed: 42
+  loss_masking: assistant_only  # assistant_only, all
+
+data:
+  train_path: data/instruct_train.jsonl
+  val_path: data/instruct_val.jsonl
+  block_size: 2048
+  num_workers: 4
+  prefetch_factor: 2
+  pin_memory: true
+  drop_last: true
+  chat_template: chatml
+  special_tokens:
+    user: "<|user|>"
+    assistant: "<|assistant|>"
+    system: "<|system|>"
+    end: "<|endoftext|>"
+
+eval:
+  interval: 500
+  steps: 50
+  batch_size: 2
+
+logging:
+  interval: 5
+  level: INFO
+  log_dir: logs/finetune
+  use_wandb: false
+  wandb_project: llm-studio
+  wandb_entity: null
+
+checkpoint:
+  interval: 1000
+  keep_last_n: 3
+  keep_best_n: 1
+  save_dir: artifacts/gpt-instruct
+  save_optimizer: true
+  save_scheduler: true
+  save_rng: true
+
+system:
+  device: cuda
+  dtype: bfloat16
+  tf32: true
+  cudnn_benchmark: true
+  num_workers: 4
