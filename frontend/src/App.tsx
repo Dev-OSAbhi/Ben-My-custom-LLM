@@ -1,44 +1,52 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { X } from 'lucide-react';
 import { useModels } from './hooks/useModels';
-import { useConversations, useConversation } from './hooks/useConversations';
+import { useConversations } from './hooks/useConversations';
 import { useChat } from './hooks/useChat';
+import { useTheme } from './hooks/useTheme';
 import { Sidebar } from './components/Sidebar/Sidebar';
 import { ChatHeader } from './components/ChatHeader/ChatHeader';
-import { MessageList } from './components/MessageList/MessageList';
+import { MessageList, type MessageListRef } from './components/MessageList/MessageList';
 import { ChatComposer } from './components/ChatComposer/ChatComposer';
 import { ErrorBanner } from './components/ErrorBanner/ErrorBanner';
 import { AboutSection } from './components/AboutSection/AboutSection';
-import { defaultGenerationConfig } from './services/api';
+import { GenerationControls } from './components/GenerationControls/GenerationControls';
+import { DEFAULT_GENERATION_PARAMS, type GenerationParams } from './types';
 import styles from './App.module.css';
 
-function App() {
+export function App() {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [selectedModelId, setSelectedModelId] = useState<string>('');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth <= 768 : false
   );
-  const [globalError, setGlobalError] = useState<string | null>(null);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [generationParams, setGenerationParams] = useState<GenerationParams>(
+    DEFAULT_GENERATION_PARAMS
+  );
 
-  const messageListRef = useRef<any>(null);
-  const pendingUserMessageRef = useRef<string | null>(null);
+  const messageListRef = useRef<MessageListRef>(null);
+  const { theme, toggleTheme } = useTheme();
 
-  const { models, loading: modelsLoading, error: modelsError } = useModels();
+  const {
+    models,
+    loading: modelsLoading,
+    switchingModelId,
+    error: modelsError,
+    loadModel,
+    unloadModel,
+    clearError: clearModelsError,
+  } = useModels();
+
   const {
     conversations,
     loading: conversationsLoading,
-    refetch: refetchConversations,
-    createConversation,
+    error: conversationsError,
     deleteConversation,
+    refresh: refetchConversations,
+    clearError: clearConversationsError,
   } = useConversations();
-  const {
-    conversation,
-    messages,
-    loading: conversationLoading,
-    addMessage,
-    updateMessage,
-  } = useConversation(activeConversationId);
 
-  // Initialize selected model once models load
   useEffect(() => {
     if (!selectedModelId && models.length > 0) {
       const preferred = models.find((m) => m.is_active) || models[0];
@@ -46,29 +54,45 @@ function App() {
     }
   }, [models, selectedModelId]);
 
+  const activeConv = activeConversationId
+    ? conversations.find((c) => c.id === activeConversationId)
+    : undefined;
   const effectiveModelId =
-    (activeConversationId ? conversation?.model_key : selectedModelId) ||
+    (activeConversationId ? activeConv?.model_key : selectedModelId) ||
     selectedModelId ||
     models[0]?.model_id ||
     '';
 
-  const { sendMessage, stopGeneration, isGenerating, error: chatError } = useChat({
-    model: effectiveModelId,
-    generationConfig: defaultGenerationConfig,
-    onConversationCreate: (newConversationId) => {
+  const handleConversationCreate = useCallback(
+    (newConversationId: string) => {
       setActiveConversationId(newConversationId);
       refetchConversations();
     },
+    [refetchConversations]
+  );
+
+  const handleMessageComplete = useCallback(() => {
+    refetchConversations();
+  }, [refetchConversations]);
+
+  const {
+    messages,
+    isGenerating,
+    isLoadingMessages,
+    error: chatError,
+    sendMessage,
+    cancelGeneration,
+    clearError: clearChatError,
+  } = useChat({
+    model: effectiveModelId,
+    conversationId: activeConversationId ?? undefined,
+    onConversationCreate: handleConversationCreate,
+    onMessageComplete: handleMessageComplete,
   });
 
   useEffect(() => {
-    if (modelsError) setGlobalError(modelsError);
-    else if (chatError) setGlobalError(chatError);
-    else setGlobalError(null);
-  }, [modelsError, chatError]);
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(max-width: 768px)');
+    const mediaQuery = window.matchMedia?.('(max-width: 768px)');
+    if (!mediaQuery) return;
     const handleResize = (event: MediaQueryListEvent) => {
       setIsSidebarCollapsed(event.matches);
     };
@@ -76,12 +100,33 @@ function App() {
     return () => mediaQuery.removeEventListener('change', handleResize);
   }, []);
 
-  const handleModelSelect = useCallback((modelId: string) => {
-    setSelectedModelId(modelId);
-  }, []);
+  useEffect(() => {
+    if (!showSettingsModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowSettingsModal(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [showSettingsModal]);
+
+  const handleModelSelect = useCallback(
+    async (modelId: string) => {
+      if (modelId === selectedModelId) return;
+      const previousModel = models.find((m) => m.model_id === selectedModelId);
+      setSelectedModelId(modelId);
+      try {
+        if (previousModel?.loaded) {
+          await unloadModel(previousModel.model_id).catch(() => {});
+        }
+        await loadModel(modelId);
+      } catch {
+        // Error surfaced in ErrorBanner
+      }
+    },
+    [selectedModelId, models, unloadModel, loadModel]
+  );
 
   const handleNewConversation = useCallback(() => {
-    pendingUserMessageRef.current = null;
     setActiveConversationId(null);
     if (window.innerWidth <= 768) {
       setIsSidebarCollapsed(true);
@@ -90,7 +135,6 @@ function App() {
 
   const handleSelectConversation = useCallback((id: string) => {
     setActiveConversationId(id);
-    pendingUserMessageRef.current = null;
     if (window.innerWidth <= 768) {
       setIsSidebarCollapsed(true);
     }
@@ -109,52 +153,39 @@ function App() {
 
   const handleSendMessage = useCallback(
     async (message: string) => {
-      if (!activeConversationId) {
-        const title = message.length > 48 ? `${message.slice(0, 48).trim()}...` : message;
-        pendingUserMessageRef.current = message;
-        const newConversation = await createConversation(title, effectiveModelId);
-        setActiveConversationId(newConversation.id);
-        return;
-      }
-
-      sendMessage(
-        message,
-        activeConversationId,
-        addMessage,
-        (msg) => {
-          addMessage(msg);
-          return msg.id;
-        },
-        updateMessage
-      );
+      if (!effectiveModelId) return;
+      await sendMessage(message, generationParams);
     },
-    [activeConversationId, createConversation, effectiveModelId, sendMessage, addMessage, updateMessage]
+    [effectiveModelId, sendMessage, generationParams]
   );
 
-  useEffect(() => {
-    if (pendingUserMessageRef.current && activeConversationId && !conversationLoading) {
-      const message = pendingUserMessageRef.current;
-      pendingUserMessageRef.current = null;
-      sendMessage(
-        message,
-        activeConversationId,
-        addMessage,
-        (msg) => {
-          addMessage(msg);
-          return msg.id;
-        },
-        updateMessage
-      );
-    }
-  }, [activeConversationId, conversationLoading, sendMessage, addMessage, updateMessage]);
+  const handleRegenerate = useCallback(
+    async (messageId: string) => {
+      if (!effectiveModelId || isGenerating) return;
+      const idx = messages.findIndex((m) => m.id === messageId);
+      if (idx <= 0) return;
+      for (let i = idx - 1; i >= 0; i--) {
+        if (messages[i].role === 'user') {
+          await sendMessage(messages[i].content, generationParams);
+          return;
+        }
+      }
+    },
+    [effectiveModelId, isGenerating, messages, sendMessage, generationParams]
+  );
 
-  const handleStopGeneration = useCallback(() => {
-    stopGeneration();
-  }, [stopGeneration]);
+  const globalError =
+    modelsError?.message || chatError?.message || conversationsError?.message || null;
+  const dismissGlobalError = useCallback(() => {
+    clearModelsError();
+    clearChatError();
+    clearConversationsError();
+  }, [clearModelsError, clearChatError, clearConversationsError]);
 
-  const showHomeScreen = !activeConversationId || (messages.length === 0 && !isGenerating);
+  const showHomeScreen = !activeConversationId || (messages.length === 0 && !isGenerating && !isLoadingMessages);
+  const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
 
-  if (modelsLoading) {
+  if (modelsLoading && models.length === 0) {
     return (
       <div className={styles.loadingScreen}>
         <div className={styles.loadingSpinner} />
@@ -167,7 +198,7 @@ function App() {
     <div className={styles.app}>
       {globalError && (
         <div className={styles.errorContainer}>
-          <ErrorBanner message={globalError} onDismiss={() => setGlobalError(null)} />
+          <ErrorBanner message={globalError} onDismiss={dismissGlobalError} />
         </div>
       )}
 
@@ -197,7 +228,11 @@ function App() {
             selectedModelId={effectiveModelId}
             onModelSelect={handleModelSelect}
             disabled={isGenerating}
+            switchingModelId={switchingModelId}
             onOpenSidebar={() => setIsSidebarCollapsed(false)}
+            onOpenSettings={() => setShowSettingsModal(true)}
+            onToggleTheme={toggleTheme}
+            theme={theme}
           />
 
           {showHomeScreen ? (
@@ -209,7 +244,7 @@ function App() {
                   <ChatComposer
                     variant="hero"
                     onSend={handleSendMessage}
-                    onStop={handleStopGeneration}
+                    onStop={cancelGeneration}
                     isGenerating={isGenerating}
                     disabled={models.length === 0}
                     placeholder="Ask anything"
@@ -222,17 +257,27 @@ function App() {
           ) : (
             <>
               <div className={styles.chatArea}>
-                <MessageList
-                  ref={messageListRef}
-                  messages={messages}
-                  streamingMessageId={isGenerating ? messages.find((m) => m.status === 'streaming')?.id : null}
-                />
+                {isLoadingMessages && messages.length === 0 ? (
+                  <div className={styles.loadingScreen}>
+                    <div className={styles.loadingSpinner} />
+                    <p>Loading conversation...</p>
+                  </div>
+                ) : (
+                  <MessageList
+                    ref={messageListRef}
+                    messages={messages}
+                    streamingMessageId={
+                      isGenerating ? messages.find((m) => m.status === 'streaming')?.id : null
+                    }
+                    onRegenerate={handleRegenerate}
+                  />
+                )}
               </div>
 
               <ChatComposer
                 variant="docked"
                 onSend={handleSendMessage}
-                onStop={handleStopGeneration}
+                onStop={cancelGeneration}
                 isGenerating={isGenerating}
                 disabled={models.length === 0}
                 placeholder="Ask anything"
@@ -241,6 +286,81 @@ function App() {
           )}
         </main>
       </div>
+
+      {showSettingsModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0, 0, 0, 0.55)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 70,
+            padding: '16px',
+          }}
+          onClick={() => setShowSettingsModal(false)}
+          role="presentation"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="generation-settings-title"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '420px',
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border)',
+              borderRadius: 'var(--radius-lg)',
+              boxShadow: 'var(--shadow-lg)',
+              padding: '16px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: '12px',
+              }}
+            >
+              <h2
+                id="generation-settings-title"
+                style={{ fontSize: '15px', fontWeight: 600, color: 'var(--fg)' }}
+              >
+                Generation Settings
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowSettingsModal(false)}
+                aria-label="Close generation settings"
+                style={{
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: 'var(--radius-sm)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: 'var(--fg-muted)',
+                }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <GenerationControls
+              config={generationParams}
+              onConfigChange={(partial) =>
+                setGenerationParams((prev) => ({ ...prev, ...partial }))
+              }
+              promptTokens={lastAssistant?.prompt_tokens ?? undefined}
+              completionTokens={lastAssistant?.completion_tokens ?? undefined}
+              isGenerating={isGenerating}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
