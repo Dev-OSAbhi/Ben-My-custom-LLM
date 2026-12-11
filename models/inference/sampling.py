@@ -185,7 +185,7 @@ def sample_sequence(
     """
     model.eval()
     batch_size = input_ids.size(0)
-    generated = [[] for _ in range(batch_size)]
+    generated: List[List[int]] = [[] for _ in range(batch_size)]
 
     past_key_values = None
 
@@ -206,7 +206,7 @@ def sample_sequence(
 
         # Add to generated
         for b in range(batch_size):
-            generated[b].append(next_token[b].item())
+            generated[b].append(int(next_token[b].item()))
 
         # Append to input_ids
         input_ids = torch.cat([input_ids, next_token.unsqueeze(-1)], dim=-1)

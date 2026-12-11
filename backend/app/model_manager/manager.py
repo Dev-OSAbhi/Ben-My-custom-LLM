@@ -5,7 +5,7 @@ import logging
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import AsyncGenerator, Dict, List, Optional
+from typing import AsyncGenerator, Dict, List, Optional, Union
 
 import torch
 
@@ -16,6 +16,8 @@ from backend.app.model_manager.registry import ModelMetadata, get_registry
 from models.inference import InferenceEngine
 
 logger = logging.getLogger(__name__)
+
+EngineType = Union[InferenceEngine, FallbackInferenceEngine]
 
 
 def _resolve_device(requested: str) -> torch.device:
@@ -49,7 +51,7 @@ class ModelManager:
         self.dtype = dtype or _resolve_dtype(settings.dtype, self.device)
         self.max_loaded_models = max_loaded_models if max_loaded_models is not None else settings.max_loaded_models
 
-        self._loaded_models: Dict[str, InferenceEngine] = {}
+        self._loaded_models: Dict[str, EngineType] = {}
         self._load_locks: Dict[str, asyncio.Lock] = {}
         self._global_lock = asyncio.Lock()
         self._usage_order: List[str] = []
@@ -58,7 +60,7 @@ class ModelManager:
         self.registry = get_registry()
         self.loader = ModelLoader(self.device, self.dtype)
 
-    async def get_model(self, model_id: str) -> InferenceEngine:
+    async def get_model(self, model_id: str) -> EngineType:
         """Get a model by ID, loading it if necessary."""
         self.registry = get_registry()
 
@@ -81,7 +83,7 @@ class ModelManager:
             return engine
 
     @asynccontextmanager
-    async def use_model(self, model_id: str) -> AsyncGenerator[InferenceEngine, None]:
+    async def use_model(self, model_id: str) -> AsyncGenerator[EngineType, None]:
         """Acquire a loaded model while preventing eviction during active inference."""
         engine = await self.get_model(model_id)
         async with self._global_lock:
@@ -92,7 +94,7 @@ class ModelManager:
             async with self._global_lock:
                 self._active_requests[model_id] = max(0, self._active_requests[model_id] - 1)
 
-    async def _load_model(self, model_id: str) -> InferenceEngine:
+    async def _load_model(self, model_id: str) -> EngineType:
         """Load model from checkpoint."""
         metadata = self.registry.get(model_id)
         if not metadata:
@@ -138,7 +140,7 @@ class ModelManager:
             self.dtype,
         )
 
-    async def _add_to_cache(self, model_id: str, engine: InferenceEngine):
+    async def _add_to_cache(self, model_id: str, engine: EngineType):
         """Add model to cache, evicting LRU idle models if at capacity."""
         async with self._global_lock:
             while len(self._loaded_models) >= self.max_loaded_models:

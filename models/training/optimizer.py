@@ -44,6 +44,7 @@ def create_optimizer(
     ]
 
     optimizer_name = optimizer_name.lower()
+    optimizer: torch.optim.Optimizer
 
     if optimizer_name == "adamw":
         optimizer = optim.AdamW(

@@ -229,7 +229,7 @@ class MessageRepository:
         result = await self.session.execute(
             delete(Message).where(Message.conversation_id == conversation_id)
         )
-        return result.rowcount
+        return int(getattr(result, "rowcount", 0) or 0)
 
 
 class RateLimitRepository:

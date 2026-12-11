@@ -15,6 +15,11 @@ class RoPE(nn.Module):
     naturally and generalizes to longer sequences than seen during training.
     """
 
+    inv_freq: torch.Tensor
+    cos_cached: Optional[torch.Tensor]
+    sin_cached: Optional[torch.Tensor]
+    seq_len_cached: torch.Tensor
+
     def __init__(
         self,
         head_dim: int,
@@ -42,11 +47,12 @@ class RoPE(nn.Module):
 
     def _update_cache(self, seq_len: int, device: torch.device, dtype: torch.dtype):
         """Update cached cos/sin values if sequence length, device, or dtype changed."""
+        cos_cached = self.cos_cached
         if (
-            self.cos_cached is None
-            or seq_len > self.seq_len_cached.item()
-            or self.cos_cached.device != device
-            or self.cos_cached.dtype != dtype
+            cos_cached is None
+            or seq_len > int(self.seq_len_cached.item())
+            or cos_cached.device != device
+            or cos_cached.dtype != dtype
         ):
             target_len = max(seq_len, int(self.seq_len_cached.item()))
             # Compute new positions
@@ -94,6 +100,7 @@ class RoPE(nn.Module):
             position_ids = position_ids.unsqueeze(0).expand(batch, -1)
 
         # Get cos/sin for positions [batch, seq_len, head_dim]
+        assert self.cos_cached is not None and self.sin_cached is not None
         cos = self.cos_cached[position_ids]
         sin = self.sin_cached[position_ids]
 

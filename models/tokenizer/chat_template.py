@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 
 class ChatTemplate(str, Enum):
@@ -75,7 +75,7 @@ class ChatTemplateFormatter:
 
     def __init__(
         self,
-        template: ChatTemplate = ChatTemplate.CHATML,
+        template: Union[ChatTemplate, str] = ChatTemplate.CHATML,
         custom_template: Optional[Dict[str, str]] = None,
     ):
         """
@@ -85,8 +85,11 @@ class ChatTemplateFormatter:
             template: Chat template to use
             custom_template: Custom template dict (overrides default)
         """
-        self.template_name = template
-        self.template = custom_template or self.TEMPLATES.get(template, self.TEMPLATES[ChatTemplate.CHATML])
+        resolved_template = ChatTemplate(template) if isinstance(template, str) else template
+        self.template_name = resolved_template
+        self.template = custom_template or self.TEMPLATES.get(
+            resolved_template, self.TEMPLATES[ChatTemplate.CHATML]
+        )
 
     def format_message(self, role: str, content: str) -> str:
         """Format a single message."""
@@ -151,7 +154,7 @@ class ChatTemplateFormatter:
 
 def apply_chat_template(
     messages: List[Dict[str, str]],
-    template: ChatTemplate = ChatTemplate.CHATML,
+    template: Union[ChatTemplate, str] = ChatTemplate.CHATML,
     add_generation_prompt: bool = False,
     custom_template: Optional[Dict[str, str]] = None,
 ) -> str:

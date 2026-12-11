@@ -299,12 +299,12 @@ class PackedDataset(Dataset):
         self.eos_token_id = eos_token_id
 
         # Load and concatenate all data
-        self.data = []
+        chunks: List[np.memmap] = []
         for path in data_paths:
             arr = np.memmap(path, dtype=np.uint16, mode="r")
-            self.data.append(arr)
+            chunks.append(arr)
 
-        self.data = np.concatenate(self.data)
+        self.data: np.ndarray = np.concatenate(chunks)
         self.data_len = len(self.data)
 
         # Add EOS tokens between documents (already in data)

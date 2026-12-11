@@ -1,7 +1,7 @@
 """Main training loop for pretraining and fine-tuning."""
 
 from dataclasses import dataclass
-from typing import Dict, Optional
+from typing import Dict, Optional, cast
 
 import torch
 from torch.utils.data import DataLoader
@@ -113,7 +113,7 @@ class Trainer:
 
         # Compile if requested
         if config.compile and hasattr(torch, "compile"):
-            self.model = torch.compile(self.model)
+            self.model = cast(GPT, torch.compile(self.model))
 
         # Activation checkpointing
         if config.activation_checkpointing:
@@ -127,7 +127,7 @@ class Trainer:
         )
 
         # Optimizer and scheduler
-        self.optimizer = create_optimizer(
+        raw_optimizer = create_optimizer(
             self.model,
             optimizer_name=config.optimizer,
             lr=config.learning_rate,
@@ -135,7 +135,7 @@ class Trainer:
             betas=config.betas,
             eps=config.eps,
         )
-        self.optimizer = OptimizerWrapper(self.optimizer, grad_clip=config.grad_clip)
+        self.optimizer = OptimizerWrapper(raw_optimizer, grad_clip=config.grad_clip)
 
         self.scheduler = create_scheduler(
             self.optimizer.optimizer,

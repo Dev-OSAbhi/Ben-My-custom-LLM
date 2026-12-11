@@ -3,7 +3,7 @@
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Dict, Iterable, List, Literal, Optional, Union, overload
 
 if TYPE_CHECKING:
     import torch
@@ -21,7 +21,7 @@ class TokenizerConfig:
     """Configuration for the tokenizer."""
     vocab_size: int = 16000
     min_frequency: int = 2
-    special_tokens: List[str] = None
+    special_tokens: Optional[List[str]] = None
     max_token_length: int = 0  # 0 = no limit
 
     def __post_init__(self):
@@ -54,11 +54,16 @@ class Tokenizer:
 
     @property
     def special_tokens(self) -> List[str]:
-        return self.config.special_tokens
+        return self.config.special_tokens or []
+
+    def _require_tokenizer(self) -> HFTokenizer:
+        if self._tokenizer is None:
+            raise RuntimeError("Tokenizer has not been trained or loaded yet.")
+        return self._tokenizer
 
     def train(
         self,
-        texts: List[str],
+        texts: Iterable[str],
         vocab_size: Optional[int] = None,
         min_frequency: Optional[int] = None,
         special_tokens: Optional[List[str]] = None,
@@ -127,19 +132,21 @@ class Tokenizer:
 
     def _update_special_token_ids(self):
         """Update special token ID mapping."""
+        tok = self._require_tokenizer()
         self._special_token_ids = {}
         for token in self.special_tokens:
-            token_id = self._tokenizer.token_to_id(token)
+            token_id = tok.token_to_id(token)
             if token_id is not None:
                 self._special_token_ids[token] = token_id
 
     def save(self, path: Union[str, Path]):
         """Save tokenizer to directory."""
+        tok = self._require_tokenizer()
         path = Path(path)
         path.mkdir(parents=True, exist_ok=True)
 
         # Save tokenizer model
-        self._tokenizer.save(str(path / "tokenizer.json"))
+        tok.save(str(path / "tokenizer.json"))
 
         # Save config
         config_path = path / "tokenizer_config.json"
@@ -179,6 +186,30 @@ class Tokenizer:
 
         return tokenizer
 
+    @overload
+    def encode(
+        self,
+        text: str,
+        add_special_tokens: bool = True,
+        return_tensors: None = None,
+    ) -> List[int]: ...
+
+    @overload
+    def encode(
+        self,
+        text: str,
+        add_special_tokens: bool = True,
+        return_tensors: Literal["pt"] = ...,
+    ) -> "torch.Tensor": ...
+
+    @overload
+    def encode(
+        self,
+        text: str,
+        add_special_tokens: bool = True,
+        return_tensors: Optional[str] = None,
+    ) -> Union[List[int], "torch.Tensor"]: ...
+
     def encode(
         self,
         text: str,
@@ -198,7 +229,8 @@ class Tokenizer:
         """
         import torch
 
-        encoding = self._tokenizer.encode(text, add_special_tokens=add_special_tokens)
+        tok = self._require_tokenizer()
+        encoding = tok.encode(text, add_special_tokens=add_special_tokens)
         ids = encoding.ids
 
         if return_tensors == "pt":
@@ -230,17 +262,18 @@ class Tokenizer:
         """
         import torch
 
+        tok = self._require_tokenizer()
         # Enable padding and truncation
         if padding or truncation:
-            self._tokenizer.enable_padding(
+            tok.enable_padding(
                 pad_id=self.pad_token_id,
                 pad_token="<|pad|>",
                 length=max_length,
             )
             if truncation:
-                self._tokenizer.enable_truncation(max_length=max_length or self.config.max_token_length)
+                tok.enable_truncation(max_length=max_length or self.config.max_token_length)
 
-        encodings = self._tokenizer.encode_batch(texts, add_special_tokens=add_special_tokens)
+        encodings = tok.encode_batch(texts, add_special_tokens=add_special_tokens)
         ids = [e.ids for e in encodings]
 
         if return_tensors == "pt":
@@ -264,10 +297,11 @@ class Tokenizer:
         """
         import torch
 
+        tok = self._require_tokenizer()
         if isinstance(token_ids, torch.Tensor):
             token_ids = token_ids.tolist()
 
-        return self._tokenizer.decode(token_ids, skip_special_tokens=skip_special_tokens)
+        return tok.decode(token_ids, skip_special_tokens=skip_special_tokens)
 
     def decode_batch(
         self,
@@ -277,10 +311,11 @@ class Tokenizer:
         """Decode a batch of token IDs."""
         import torch
 
+        tok = self._require_tokenizer()
         if isinstance(batch_ids, torch.Tensor):
             batch_ids = batch_ids.tolist()
 
-        return self._tokenizer.decode_batch(batch_ids, skip_special_tokens=skip_special_tokens)
+        return tok.decode_batch(batch_ids, skip_special_tokens=skip_special_tokens)
 
     # Special token properties
     @property
@@ -313,18 +348,18 @@ class Tokenizer:
 
     def get_vocab(self) -> Dict[str, int]:
         """Get vocabulary mapping."""
-        return self._tokenizer.get_vocab()
+        return self._require_tokenizer().get_vocab()
 
-    def id_to_token(self, token_id: int) -> str:
+    def id_to_token(self, token_id: int) -> Optional[str]:
         """Convert token ID to token string."""
-        return self._tokenizer.id_to_token(token_id)
+        return self._require_tokenizer().id_to_token(token_id)
 
     def token_to_id(self, token: str) -> Optional[int]:
         """Convert token string to token ID."""
-        return self._tokenizer.token_to_id(token)
+        return self._require_tokenizer().token_to_id(token)
 
     def __len__(self) -> int:
-        return self._tokenizer.get_vocab_size()
+        return self._require_tokenizer().get_vocab_size()
 
     def __call__(
         self,

@@ -3,14 +3,13 @@
 import uuid
 from datetime import datetime
 from enum import Enum
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
-    Column,
     DateTime,
     Float,
     ForeignKey,
@@ -21,9 +20,12 @@ from sqlalchemy import (
     Uuid,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import declarative_base, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-Base = declarative_base()
+
+class Base(DeclarativeBase):
+    """SQLAlchemy declarative base."""
+
 
 JSONType = JSON().with_variant(JSONB, "postgresql")
 
@@ -46,26 +48,34 @@ class Model(Base):
 
     __tablename__ = "models"
 
-    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    model_key = Column(String(100), unique=True, nullable=False, index=True)
-    display_name = Column(String(200), nullable=False)
-    description = Column(Text)
-    architecture = Column(String(100))
-    parameter_count = Column(BigInteger)
-    checkpoint_path = Column(String(500))
-    tokenizer_path = Column(String(500))
-    context_length = Column(Integer, default=2048)
-    dtype = Column(String(20), default="bfloat16")
-    training_stage = Column(String(50))
-    base_model_id = Column(Uuid(as_uuid=True), ForeignKey("models.id"), nullable=True)
-    version = Column(String(50), default="1.0.0")
-    is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    model_key: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text)
+    architecture: Mapped[Optional[str]] = mapped_column(String(100))
+    parameter_count: Mapped[Optional[int]] = mapped_column(BigInteger)
+    checkpoint_path: Mapped[Optional[str]] = mapped_column(String(500))
+    tokenizer_path: Mapped[Optional[str]] = mapped_column(String(500))
+    context_length: Mapped[int] = mapped_column(Integer, default=2048)
+    dtype: Mapped[str] = mapped_column(String(20), default="bfloat16")
+    training_stage: Mapped[Optional[str]] = mapped_column(String(50))
+    base_model_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("models.id"), nullable=True
+    )
+    version: Mapped[str] = mapped_column(String(50), default="1.0.0")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
 
-    conversations = relationship("Conversation", back_populates="model")
-    messages = relationship("Message", back_populates="model")
-    base_model = relationship("Model", remote_side=[id], backref="derived_models")
+    conversations: Mapped[List["Conversation"]] = relationship(
+        "Conversation", back_populates="model"
+    )
+    messages: Mapped[List["Message"]] = relationship("Message", back_populates="model")
+    base_model: Mapped[Optional["Model"]] = relationship(
+        "Model", remote_side=[id], backref="derived_models"
+    )
 
 
 class Conversation(Base):
@@ -73,15 +83,19 @@ class Conversation(Base):
 
     __tablename__ = "conversations"
 
-    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    title = Column(String(500))
-    model_id = Column(Uuid(as_uuid=True), ForeignKey("models.id"), nullable=True)
-    model_key = Column(String(100), nullable=False, index=True)
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    title: Mapped[Optional[str]] = mapped_column(String(500))
+    model_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("models.id"), nullable=True
+    )
+    model_key: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
 
-    model = relationship("Model", back_populates="conversations")
-    messages = relationship(
+    model: Mapped[Optional["Model"]] = relationship("Model", back_populates="conversations")
+    messages: Mapped[List["Message"]] = relationship(
         "Message",
         back_populates="conversation",
         cascade="all, delete-orphan",
@@ -94,29 +108,37 @@ class Message(Base):
 
     __tablename__ = "messages"
 
-    id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    conversation_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("conversations.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-    role = Column(String(20), nullable=False)
-    content = Column(Text, nullable=False)
-    status = Column(String(20), default=MessageStatus.COMPLETE.value, nullable=False)
-    model_id = Column(Uuid(as_uuid=True), ForeignKey("models.id"), nullable=True)
-    model_key = Column(String(100), nullable=True)
-    prompt_tokens = Column(Integer, nullable=True)
-    completion_tokens = Column(Integer, nullable=True)
-    total_tokens = Column(Integer, nullable=True)
-    generation_time_ms = Column(Integer, nullable=True)
-    error_message = Column(Text, nullable=True)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(20), default=MessageStatus.COMPLETE.value, nullable=False
+    )
+    model_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("models.id"), nullable=True
+    )
+    model_key: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    prompt_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    completion_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    total_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    generation_time_ms: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     # Named extra_metadata on ORM class so Declarative Base.metadata is not shadowed
-    extra_metadata = Column("metadata", JSONType, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    extra_metadata: Mapped[Optional[Dict[str, Any]]] = mapped_column(
+        "metadata", JSONType, nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
 
-    conversation = relationship("Conversation", back_populates="messages")
-    model = relationship("Model", back_populates="messages")
+    conversation: Mapped["Conversation"] = relationship(
+        "Conversation", back_populates="messages"
+    )
+    model: Mapped[Optional["Model"]] = relationship("Model", back_populates="messages")
 
     __table_args__ = (
         Index("ix_messages_conversation_created", "conversation_id", "created_at"),
@@ -129,9 +151,9 @@ class RateLimitEntry(Base):
 
     __tablename__ = "rate_limits"
 
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    client_key = Column(String(200), nullable=False, index=True)
-    timestamp = Column(Float, nullable=False, index=True)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    client_key: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    timestamp: Mapped[float] = mapped_column(Float, nullable=False, index=True)
 
     __table_args__ = (Index("ix_rate_limits_key_ts", "client_key", "timestamp"),)
 

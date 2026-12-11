@@ -235,7 +235,7 @@ class InferenceEngine:
                     next_token = torch.cat(tokens_per_item, dim=0)
 
                 for b in range(batch_size):
-                    generated_tokens[b].append(next_token[b].item())
+                    generated_tokens[b].append(int(next_token[b].item()))
 
                 input_ids = torch.cat([input_ids, next_token.unsqueeze(-1)], dim=-1)
 

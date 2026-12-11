@@ -63,6 +63,7 @@ class TransformerBlock(nn.Module):
         self.norm2 = RMSNorm(d_model)
 
         # MLP
+        self.mlp: nn.Module
         if mlp_type == "swiglu":
             self.mlp = SwiGLU(
                 d_model=d_model,

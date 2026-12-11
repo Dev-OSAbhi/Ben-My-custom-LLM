@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple, overload
 
 import torch
 import torch.nn as nn
@@ -151,6 +151,7 @@ class GPT(nn.Module):
         self.final_norm = RMSNorm(config.d_model)
 
         # Language model head (output projection)
+        self.lm_head: Optional[nn.Linear]
         if config.tie_embeddings:
             # Weight tying: use token embedding weights as output projection
             self.lm_head = None  # Will use token_embedding.weight
@@ -185,7 +186,45 @@ class GPT(nn.Module):
     def get_output_embeddings(self) -> nn.Module:
         if self.config.tie_embeddings:
             return self.token_embedding.embedding
+        assert self.lm_head is not None
         return self.lm_head
+
+    @overload
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        attention_mask: Optional[torch.Tensor] = None,
+        past_key_values: Optional[List[Tuple[torch.Tensor, torch.Tensor]]] = None,
+        use_cache: bool = False,
+        position_ids: Optional[torch.Tensor] = None,
+        return_dict: Literal[True] = True,
+    ) -> Dict[str, Any]: ...
+
+    @overload
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        attention_mask: Optional[torch.Tensor] = None,
+        past_key_values: Optional[List[Tuple[torch.Tensor, torch.Tensor]]] = None,
+        use_cache: bool = False,
+        position_ids: Optional[torch.Tensor] = None,
+        return_dict: Literal[False] = ...,
+    ) -> Tuple[
+        torch.Tensor,
+        Optional[List[Tuple[torch.Tensor, torch.Tensor]]],
+        List[torch.Tensor],
+    ]: ...
+
+    @overload
+    def forward(
+        self,
+        input_ids: torch.Tensor,
+        attention_mask: Optional[torch.Tensor] = None,
+        past_key_values: Optional[List[Tuple[torch.Tensor, torch.Tensor]]] = None,
+        use_cache: bool = False,
+        position_ids: Optional[torch.Tensor] = None,
+        return_dict: bool = True,
+    ) -> Any: ...
 
     def forward(
         self,
@@ -195,7 +234,7 @@ class GPT(nn.Module):
         use_cache: bool = False,
         position_ids: Optional[torch.Tensor] = None,
         return_dict: bool = True,
-    ) -> Dict[str, Any]:
+    ) -> Any:
         """
         Forward pass of the model.
 
@@ -229,8 +268,10 @@ class GPT(nn.Module):
             position_ids = torch.arange(past_len, past_len + seq_len, device=device).unsqueeze(0).expand(batch, -1)
 
         # Process through transformer blocks
-        present_key_values = [] if use_cache else None
-        all_hidden_states = []
+        present_key_values: Optional[List[Tuple[torch.Tensor, torch.Tensor]]] = (
+            [] if use_cache else None
+        )
+        all_hidden_states: List[torch.Tensor] = []
 
         for i, block in enumerate(self.blocks):
             if return_dict:
@@ -246,7 +287,7 @@ class GPT(nn.Module):
                 position_ids=position_ids,
             )
 
-            if use_cache:
+            if use_cache and present_key_values is not None and present_kv is not None:
                 present_key_values.append(present_kv)
 
         # Final normalization
@@ -256,6 +297,7 @@ class GPT(nn.Module):
         if self.config.tie_embeddings:
             logits = F.linear(x, self.token_embedding.weight)
         else:
+            assert self.lm_head is not None
             logits = self.lm_head(x)
 
         if not return_dict:
@@ -355,7 +397,7 @@ class GPT(nn.Module):
         past_key_values = None
 
         # Track generated tokens for repetition penalty
-        generated_tokens = [[] for _ in range(batch)]
+        generated_tokens: List[List[int]] = [[] for _ in range(batch)]
 
         for step in range(max_new_tokens):
             if input_ids.size(1) >= self.config.context_length:
@@ -412,7 +454,7 @@ class GPT(nn.Module):
 
             # Add to generated tokens
             for b in range(batch):
-                generated_tokens[b].append(next_token[b].item())
+                generated_tokens[b].append(int(next_token[b].item()))
 
             # Append to input_ids
             input_ids = torch.cat([input_ids, next_token], dim=1)

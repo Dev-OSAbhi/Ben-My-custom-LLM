@@ -3,11 +3,13 @@
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 import torch
-import torch.nn as nn
 from torch.utils.data import DataLoader
+
+if TYPE_CHECKING:
+    from models.architecture import GPT
 
 
 @dataclass
@@ -21,7 +23,7 @@ class EvaluationResult:
 
 
 def compute_perplexity(
-    model: nn.Module,
+    model: "GPT",
     dataloader: DataLoader,
     device: torch.device,
     max_batches: Optional[int] = None,
@@ -78,7 +80,7 @@ def compute_perplexity(
 
 
 def evaluate_generation(
-    model: nn.Module,
+    model: "GPT",
     tokenizer,
     prompts: List[str],
     generation_config,
@@ -132,7 +134,7 @@ def evaluate_generation(
 
 
 def run_evaluation_suite(
-    model: nn.Module,
+    model: "GPT",
     tokenizer,
     eval_dataloader: DataLoader,
     generation_prompts: List[str],
@@ -190,8 +192,8 @@ def run_evaluation_suite(
 
 
 def compare_models(
-    model_a: nn.Module,
-    model_b: nn.Module,
+    model_a: "GPT",
+    model_b: "GPT",
     tokenizer,
     prompts: List[str],
     generation_config,

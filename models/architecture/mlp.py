@@ -1,5 +1,6 @@
 """SwiGLU MLP implementation."""
 
+from typing import Callable
 
 import torch
 import torch.nn as nn
@@ -131,6 +132,7 @@ class GatedMLP(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
         # Activation function
+        self.act_fn: Callable[[torch.Tensor], torch.Tensor]
         if activation == "silu":
             self.act_fn = F.silu
         elif activation == "gelu":

@@ -95,10 +95,10 @@ def evaluate_qa(
         metrics = ["exact_match", "f1", "contains"]
 
     results = []
-    scores = {metric: [] for metric in metrics}
+    scores: Dict[str, List[float]] = {metric: [] for metric in metrics}
 
     for i, (pred, gt) in enumerate(zip(predictions, ground_truths)):
-        example_result = {
+        example_result: Dict[str, Any] = {
             "prediction": pred,
             "ground_truth": gt,
         }
@@ -241,7 +241,7 @@ def run_qa_evaluation(
     results = evaluate_qa(predictions, ground_truths, questions)
 
     # Add category breakdown if available
-    categories = {}
+    categories: Dict[str, Dict[str, List[str]]] = {}
     for i, ex in enumerate(qa_examples):
         cat = ex.category or "uncategorized"
         if cat not in categories:

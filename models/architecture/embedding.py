@@ -115,6 +115,11 @@ class RotaryEmbedding(nn.Module):
     This can be used as an alternative to the integrated RoPE in attention.
     """
 
+    inv_freq: torch.Tensor
+    cos_cached: Optional[torch.Tensor]
+    sin_cached: Optional[torch.Tensor]
+    seq_len_cached: torch.Tensor
+
     def __init__(
         self,
         dim: int,
@@ -135,11 +140,12 @@ class RotaryEmbedding(nn.Module):
         self.register_buffer("seq_len_cached", torch.tensor(0), persistent=False)
 
     def _update_cache(self, seq_len: int, device: torch.device, dtype: torch.dtype):
+        cos_cached = self.cos_cached
         if (
-            self.cos_cached is None
-            or seq_len > self.seq_len_cached.item()
-            or self.cos_cached.device != device
-            or self.cos_cached.dtype != dtype
+            cos_cached is None
+            or seq_len > int(self.seq_len_cached.item())
+            or cos_cached.device != device
+            or cos_cached.dtype != dtype
         ):
             target_len = max(seq_len, int(self.seq_len_cached.item()))
             t = torch.arange(target_len, device=device, dtype=torch.float32) / self.scaling_factor
@@ -174,6 +180,7 @@ class RotaryEmbedding(nn.Module):
             position_ids = torch.arange(offset, offset + seq_len, device=device)
             position_ids = position_ids.unsqueeze(0).expand(batch, -1)
 
+        assert self.cos_cached is not None and self.sin_cached is not None
         cos = self.cos_cached[position_ids]
         sin = self.sin_cached[position_ids]
 

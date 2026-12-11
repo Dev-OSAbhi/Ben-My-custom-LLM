@@ -1,7 +1,7 @@
 """Learning rate schedulers."""
 
 import math
-from typing import List
+from typing import List, Union
 
 import torch
 from torch.optim.lr_scheduler import _LRScheduler
@@ -27,7 +27,7 @@ class CosineWithWarmup(_LRScheduler):
         self.min_lr = min_lr
         super().__init__(optimizer, last_epoch)
 
-    def get_lr(self) -> List[float]:
+    def get_lr(self) -> List[Union[float, torch.Tensor]]:
         if self.last_epoch < self.warmup_steps:
             # Linear warmup
             return [
@@ -62,7 +62,7 @@ class LinearWithWarmup(_LRScheduler):
         self.min_lr = min_lr
         super().__init__(optimizer, last_epoch)
 
-    def get_lr(self) -> List[float]:
+    def get_lr(self) -> List[Union[float, torch.Tensor]]:
         if self.last_epoch < self.warmup_steps:
             return [
                 base_lr * (self.last_epoch + 1) / max(1, self.warmup_steps)
@@ -90,13 +90,13 @@ class ConstantWithWarmup(_LRScheduler):
         self.warmup_steps = warmup_steps
         super().__init__(optimizer, last_epoch)
 
-    def get_lr(self) -> List[float]:
+    def get_lr(self) -> List[Union[float, torch.Tensor]]:
         if self.last_epoch < self.warmup_steps:
             return [
                 base_lr * (self.last_epoch + 1) / max(1, self.warmup_steps)
                 for base_lr in self.base_lrs
             ]
-        return self.base_lrs
+        return list(self.base_lrs)
 
 
 class PolynomialDecay(_LRScheduler):
@@ -117,7 +117,7 @@ class PolynomialDecay(_LRScheduler):
         self.warmup_steps = warmup_steps
         super().__init__(optimizer, last_epoch)
 
-    def get_lr(self) -> List[float]:
+    def get_lr(self) -> List[Union[float, torch.Tensor]]:
         if self.last_epoch < self.warmup_steps:
             return [
                 base_lr * (self.last_epoch + 1) / max(1, self.warmup_steps)

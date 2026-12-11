@@ -4,7 +4,7 @@ import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 import torch
 import torch.nn as nn
@@ -165,10 +165,9 @@ class MetricsTracker:
             return None
         return min(m.val_loss for m in self.val_metrics)
 
-    def save_summary(self, path: Optional[str] = None):
+    def save_summary(self, path: Optional[Union[str, Path]] = None):
         """Save metrics summary."""
-        if path is None:
-            path = self.log_dir / "metrics_summary.json"
+        target_path = Path(path) if path is not None else self.log_dir / "metrics_summary.json"
 
         summary = {
             "num_steps": len(self.step_metrics),
@@ -181,7 +180,7 @@ class MetricsTracker:
             "peak_gpu_memory_gb": max((m.gpu_memory_allocated for m in self.step_metrics), default=0),
         }
 
-        with open(path, "w") as f:
+        with open(target_path, "w") as f:
             json.dump(summary, f, indent=2)
 
         return summary

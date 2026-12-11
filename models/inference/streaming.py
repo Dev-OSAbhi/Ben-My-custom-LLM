@@ -3,7 +3,7 @@
 import asyncio
 import json
 from dataclasses import dataclass
-from typing import AsyncGenerator, Dict, Generator, Optional
+from typing import Any, AsyncGenerator, Dict, Generator, List, Optional
 
 
 @dataclass
@@ -24,7 +24,7 @@ class StreamingResponse:
         self.prompt = prompt
         self.config = config
         self._cancelled = False
-        self._generated_tokens = []
+        self._generated_tokens: List[str] = []
         self._total_tokens = 0
 
     def cancel(self):
@@ -70,7 +70,7 @@ class StreamingResponse:
 
 def format_sse_chunk(chunk: StreamChunk) -> str:
     """Format chunk as Server-Sent Events."""
-    data = {
+    data: Dict[str, Any] = {
         "text": chunk.text,
         "token_id": chunk.token_id,
     }
