@@ -51,11 +51,7 @@ async def health_check(session=Depends(get_session)):
         "message": (
             "Artifacts directory available"
             if artifacts_exist
-            else (
-                "Artifacts directory missing (demo fallback mode active)"
-                if settings.enable_fallback_models
-                else "Artifacts directory missing"
-            )
+            else "Artifacts directory missing"
         ),
     }
 
@@ -68,16 +64,11 @@ async def health_check(session=Depends(get_session)):
 
     manager = get_model_manager()
     loaded_models = manager.list_loaded_models()
-    fallback_loaded = [
-        mid for mid in loaded_models if getattr(manager._loaded_models.get(mid), "is_fallback", False)
-    ]
     checks["model_manager"] = {
         "status": "healthy",
         "loaded_models": loaded_models,
         "max_loaded": manager.max_loaded_models,
         "max_concurrent": settings.max_concurrent_requests,
-        "fallback_enabled": settings.enable_fallback_models,
-        "fallback_active": len(fallback_loaded) > 0,
     }
 
     if checks["database"]["status"] == "unhealthy":

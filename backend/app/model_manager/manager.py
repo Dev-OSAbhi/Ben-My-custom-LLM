@@ -5,19 +5,16 @@ import logging
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import AsyncGenerator, Dict, List, Optional, Union
+from typing import AsyncGenerator, Dict, List, Optional
 
 import torch
 
 from backend.app.config import settings
-from backend.app.model_manager.fallback import FallbackInferenceEngine
 from backend.app.model_manager.loader import ModelLoader
 from backend.app.model_manager.registry import ModelMetadata, get_registry
 from models.inference import InferenceEngine
 
 logger = logging.getLogger(__name__)
-
-EngineType = Union[InferenceEngine, FallbackInferenceEngine]
 
 
 def _resolve_device(requested: str) -> torch.device:
@@ -51,7 +48,7 @@ class ModelManager:
         self.dtype = dtype or _resolve_dtype(settings.dtype, self.device)
         self.max_loaded_models = max_loaded_models if max_loaded_models is not None else settings.max_loaded_models
 
-        self._loaded_models: Dict[str, EngineType] = {}
+        self._loaded_models: Dict[str, InferenceEngine] = {}
         self._load_locks: Dict[str, asyncio.Lock] = {}
         self._global_lock = asyncio.Lock()
         self._usage_order: List[str] = []
@@ -60,7 +57,7 @@ class ModelManager:
         self.registry = get_registry()
         self.loader = ModelLoader(self.device, self.dtype)
 
-    async def get_model(self, model_id: str) -> EngineType:
+    async def get_model(self, model_id: str) -> InferenceEngine:
         """Get a model by ID, loading it if necessary."""
         self.registry = get_registry()
 
@@ -83,7 +80,7 @@ class ModelManager:
             return engine
 
     @asynccontextmanager
-    async def use_model(self, model_id: str) -> AsyncGenerator[EngineType, None]:
+    async def use_model(self, model_id: str) -> AsyncGenerator[InferenceEngine, None]:
         """Acquire a loaded model while preventing eviction during active inference."""
         engine = await self.get_model(model_id)
         async with self._global_lock:
@@ -94,7 +91,7 @@ class ModelManager:
             async with self._global_lock:
                 self._active_requests[model_id] = max(0, self._active_requests[model_id] - 1)
 
-    async def _load_model(self, model_id: str) -> EngineType:
+    async def _load_model(self, model_id: str) -> InferenceEngine:
         """Load model from checkpoint."""
         metadata = self.registry.get(model_id)
         if not metadata:
@@ -105,15 +102,9 @@ class ModelManager:
         checkpoint_path = Path(metadata.checkpoint_path)
         tokenizer_path = Path(metadata.tokenizer_path)
 
-        if not checkpoint_path.exists() or not tokenizer_path.exists():
-            if settings.enable_fallback_models:
-                logger.warning(
-                    f"Artifacts missing for '{model_id}' ({checkpoint_path} / {tokenizer_path}); "
-                    "loading FallbackInferenceEngine in demo mode."
-                )
-                return FallbackInferenceEngine(metadata)
-            if not checkpoint_path.exists():
-                raise FileNotFoundError(f"Checkpoint not found for model '{model_id}'")
+        if not checkpoint_path.exists():
+            raise FileNotFoundError(f"Checkpoint not found for model '{model_id}'")
+        if not tokenizer_path.exists():
             raise FileNotFoundError(f"Tokenizer not found for model '{model_id}'")
 
         logger.info(f"Loading model {model_id}")
@@ -140,7 +131,7 @@ class ModelManager:
             self.dtype,
         )
 
-    async def _add_to_cache(self, model_id: str, engine: EngineType):
+    async def _add_to_cache(self, model_id: str, engine: InferenceEngine):
         """Add model to cache, evicting LRU idle models if at capacity."""
         async with self._global_lock:
             while len(self._loaded_models) >= self.max_loaded_models:
@@ -307,38 +298,4 @@ async def register_default_models():
                 training_stage="instruction_tuned",
                 base_model_id="gpt-base",
             )
-        )
-
-    # Fallback registration in-memory when no trained checkpoints exist yet,
-    # keeping artifacts/model_registry.json clean for future real checkpoints.
-    if settings.enable_fallback_models and not registry.list_models(active_only=True):
-        logger.warning(
-            "No trained checkpoints found in %s; registering in-memory fallback demo models "
-            "(gpt-instruct, gpt-base).",
-            artifacts_dir,
-        )
-        registry.models["gpt-instruct"] = ModelMetadata(
-            model_id="gpt-instruct",
-            display_name="GPT Instruct (Demo Fallback)",
-            description="Instruction-tuned Q&A assistant (Demo fallback until checkpoints are trained)",
-            architecture="decoder_transformer",
-            parameter_count=153877248,
-            checkpoint_path=str(instruct_checkpoint),
-            tokenizer_path=str(base_tokenizer),
-            context_length=2048,
-            dtype="bfloat16",
-            training_stage="instruction_tuned",
-            base_model_id="gpt-base",
-        )
-        registry.models["gpt-base"] = ModelMetadata(
-            model_id="gpt-base",
-            display_name="GPT Base (Demo Fallback)",
-            description="Base decoder-only Transformer (Demo fallback until checkpoints are trained)",
-            architecture="decoder_transformer",
-            parameter_count=153877248,
-            checkpoint_path=str(base_checkpoint),
-            tokenizer_path=str(base_tokenizer),
-            context_length=2048,
-            dtype="bfloat16",
-            training_stage="pretrained",
         )

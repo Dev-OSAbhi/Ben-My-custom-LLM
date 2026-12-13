@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Prepare pretraining corpus (Wikipedia or local files) and train/val/test splits."""
+"""Prepare pretraining corpus (openbmb/UltraChat or local files) and train/val/test splits."""
 
 import sys
 from pathlib import Path

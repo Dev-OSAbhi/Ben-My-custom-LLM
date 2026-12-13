@@ -46,7 +46,6 @@ class Settings(BaseSettings):
     # Model artifacts & registry
     artifacts_dir: str = "artifacts"
     model_registry_path: str = "artifacts/model_registry.json"
-    enable_fallback_models: bool = True
 
     # Inference & concurrency
     max_concurrent_requests: int = 4

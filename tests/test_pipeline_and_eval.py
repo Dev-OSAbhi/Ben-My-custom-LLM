@@ -1,8 +1,10 @@
 """Tests for data preparation, tokenizer training, checkpoint conversion, and evaluation."""
 
+import json
 from pathlib import Path
 
 import torch
+from datasets import Dataset
 
 from models.architecture import GPT, ModelConfig
 from models.data import PretrainingDataset, create_dataloader
@@ -11,14 +13,16 @@ from models.data.prepare_instruction import (
     deduplicate_qa,
     format_for_training,
     split_data,
+    ultrachat_record_to_example,
 )
-from models.data.prepare_pretraining import prepare_pretraining_corpus
+from models.data.prepare_pretraining import extract_text_from_ultrachat, prepare_pretraining_corpus
 from models.evaluation.evaluate_qa import QAExample, evaluate_qa, run_qa_evaluation
 from models.evaluation.perplexity import compute_perplexity
 from models.inference import GenerationConfig
 from models.tokenizer.train_tokenizer import train_tokenizer
 from scripts.convert_checkpoint import convert_checkpoint
 from scripts.count_parameters import count_model_parameters
+from scripts.run_on_kaggle import prepare_kaggle_kernel_dir
 
 
 def test_end_to_end_data_prep_and_eval(tmp_path: Path):
@@ -122,3 +126,88 @@ def test_end_to_end_data_prep_and_eval(tmp_path: Path):
         device=torch.device("cpu"),
     )
     assert "aggregate" in qa_res and "cs" in qa_res["by_category"]
+
+
+def test_ultrachat_formatting_and_kaggle_bundle(tmp_path: Path):
+    # 1. Pretraining text extraction from openbmb/UltraChat schema
+    ds_dir = tmp_path / "ultrachat_ds"
+    ds = Dataset.from_list([
+        {
+            "id": "0",
+            "data": [
+                "How does attention work in a Transformer model?" + " " * 20 + "Explain clearly.",
+                "Self-attention computes similarity scores between queries and keys across all prior tokens and aggregates values.",
+                "Why is causal masking needed?",
+                "Causal masking blocks future token positions so next-token prediction cannot cheat.",
+            ],
+        }
+    ])
+    ds.save_to_disk(str(ds_dir))
+    extracted = list(extract_text_from_ultrachat(str(ds_dir)))
+    assert len(extracted) == 1
+    assert "Self-attention computes similarity scores" in extracted[0]
+    assert "Causal masking blocks future token positions" in extracted[0]
+
+    # 2. Instruction multi-turn conversion + dedup + ChatML formatting
+    ex = ultrachat_record_to_example(ds[0])
+    assert ex is not None
+    assert len(ex["messages"]) == 4
+    assert ex["messages"][0]["role"] == "user"
+    assert ex["messages"][1]["role"] == "assistant"
+    deduped = deduplicate_qa([ex, ex])
+    assert len(deduped) == 1
+
+    inst_jsonl = tmp_path / "ultrachat_inst.jsonl"
+    format_for_training(deduped, str(inst_jsonl), chat_template="chatml")
+    row = json.loads(inst_jsonl.read_text(encoding="utf-8").strip())
+    assert "<|user|>" in row["text"] and "<|assistant|>" in row["text"]
+    assert len(row["messages"]) == 5  # system + 4 turns
+
+    # 3. Kaggle GPU runner bundle generation
+    build_dir = tmp_path / "kaggle_build"
+    meta = prepare_kaggle_kernel_dir(
+        build_dir=build_dir,
+        username="testuser",
+        slug="llm-studio-150m-train",
+        title="Test Run",
+        accelerator="NvidiaTeslaT4",
+        source_mode="local",
+        stage="all",
+        max_pretrain_samples=100,
+        max_instruct_samples=50,
+        repo_url="https://github.com/Dev-OSAbhi/Ben-My-custom-LLM.git",
+        branch="main",
+    )
+    assert meta["enable_gpu"] is True
+    assert meta["machine_shape"] == "NvidiaTeslaT4"
+    assert (build_dir / "kernel-metadata.json").exists()
+    entrypoint = (build_dir / "kaggle_entrypoint.py").read_text(encoding="utf-8")
+    assert "openbmb/UltraChat" in entrypoint
+    assert "BUNDLE_B64" in entrypoint
+    assert entrypoint.index("convert_checkpoint.py") < entrypoint.index("evaluate.py")
+
+    # 4. Resume bundle from previous Kaggle kernel (including URL download fallback)
+    resume_dir = tmp_path / "kaggle_resume"
+    resume_meta = prepare_kaggle_kernel_dir(
+        build_dir=resume_dir,
+        username="testuser",
+        slug="llm-studio-150m-resume",
+        title="LLM Studio 150M Resume",
+        accelerator="NvidiaTeslaT4",
+        source_mode="local",
+        stage="all",
+        max_pretrain_samples=100,
+        max_instruct_samples=50,
+        repo_url="https://github.com/Dev-OSAbhi/Ben-My-custom-LLM.git",
+        branch="main",
+        resume_from_kernel="testuser/llm-studio-150m-training",
+        resume_download_urls={"data/train.bin": "https://example.com/train.bin"},
+    )
+    assert resume_meta["kernel_sources"] == ["testuser/llm-studio-150m-training"]
+    resume_entry = (resume_dir / "kaggle_entrypoint.py").read_text(encoding="utf-8")
+    compile(resume_entry, "kaggle_entrypoint.py", "exec")
+    assert "hydrate_from_previous_kernel" in resume_entry
+    assert "RESUME_DOWNLOAD_URLS" in resume_entry
+    assert "https://example.com/train.bin" in resume_entry
+    assert "--resume" in resume_entry
+    assert "prepare_pretraining.py" not in resume_entry

@@ -22,6 +22,8 @@ artifacts/
 /data/
 logs/
 results/
+.kaggle_build/
+kaggle_output/
 *.pt
 *.bin
 *.db

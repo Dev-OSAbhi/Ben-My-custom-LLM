@@ -285,13 +285,29 @@ def get_rng_state() -> Dict[str, Any]:
     }
 
 
+def _to_cpu_byte_tensor(state_tensor: Any) -> torch.Tensor:
+    """Ensure RNG state tensors reside on CPU with uint8 (ByteTensor) dtype."""
+    if isinstance(state_tensor, torch.Tensor):
+        return state_tensor.detach().to(device="cpu", dtype=torch.uint8)
+    return torch.as_tensor(state_tensor, dtype=torch.uint8, device="cpu")
+
+
 def set_rng_state(state: Dict[str, Any]):
     """Set random number generator states."""
-    if "torch" in state:
-        torch.random.set_rng_state(state["torch"])
-    if "python" in state:
+    if "torch" in state and state["torch"] is not None:
+        torch.random.set_rng_state(_to_cpu_byte_tensor(state["torch"]))
+    if "python" in state and state["python"] is not None:
         random.setstate(state["python"])
     if "numpy" in state and state["numpy"] is not None:
         np.random.set_state(state["numpy"])
     if "cuda" in state and state["cuda"] is not None and torch.cuda.is_available():
-        torch.cuda.set_rng_state_all(state["cuda"])
+        raw_cuda = state["cuda"]
+        cuda_states = (
+            [_to_cpu_byte_tensor(s) for s in raw_cuda]
+            if isinstance(raw_cuda, (list, tuple))
+            else [_to_cpu_byte_tensor(raw_cuda)]
+        )
+        if len(cuda_states) == torch.cuda.device_count():
+            torch.cuda.set_rng_state_all(cuda_states)
+        elif cuda_states:
+            torch.cuda.set_rng_state(cuda_states[0], device=0)

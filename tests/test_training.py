@@ -7,7 +7,7 @@ import torch
 
 from models.architecture import ModelConfig
 from models.data import PretrainingDataset, create_dataloader
-from models.training import CosineWithWarmup, Trainer, TrainingConfig
+from models.training import CosineWithWarmup, Trainer, TrainingConfig, get_rng_state, set_rng_state
 
 
 def _create_binary_dataset(path: Path, vocab_size: int = 64, length: int = 512):
@@ -122,5 +122,13 @@ def test_trainer_loss_decreases_and_checkpoint_resume(tmp_path: Path):
         val_dataloader=val_loader,
     )
     resumed = Trainer(train_cfg_resume)
+    resumed.load_checkpoint(str(save_dir / "checkpoint_latest.pt"))
+    assert resumed.step == 6
     resumed.train()
     assert resumed.step == 10
+
+
+def test_set_rng_state_coerces_non_byte_tensor():
+    state = get_rng_state()
+    state["torch"] = state["torch"].to(dtype=torch.int64)
+    set_rng_state(state)

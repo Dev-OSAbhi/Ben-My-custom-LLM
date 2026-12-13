@@ -5,7 +5,7 @@ import hashlib
 import json
 import random
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 CURATED_QA_BANK: List[Dict[str, str]] = [
     {
@@ -162,12 +162,68 @@ def load_existing_qa(file_path: str) -> List[Dict[str, Any]]:
     return examples
 
 
+def ultrachat_record_to_example(record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Convert an openbmb/UltraChat record (`data`: alternating user/assistant turns) into a chat example."""
+    turns = record.get("data")
+    if isinstance(turns, list) and len(turns) >= 2:
+        messages: List[Dict[str, str]] = []
+        for idx in range(0, len(turns) - 1, 2):
+            user_text = str(turns[idx] or "").strip()
+            assistant_text = str(turns[idx + 1] or "").strip()
+            if not user_text or not assistant_text:
+                continue
+            messages.append({"role": "user", "content": user_text})
+            messages.append({"role": "assistant", "content": assistant_text})
+        if messages:
+            return {"messages": messages, "category": "ultrachat"}
+    elif isinstance(record.get("messages"), list) and record["messages"]:
+        return {"messages": record["messages"], "category": str(record.get("category", "ultrachat"))}
+    return None
+
+
+def load_ultrachat_conversations(
+    dataset_name: str = "openbmb/UltraChat",
+    split: str = "train",
+    max_samples: Optional[int] = 10000,
+    offset: int = 0,
+) -> List[Dict[str, Any]]:
+    """Stream multi-turn conversations from openbmb/UltraChat."""
+    try:
+        from datasets import load_dataset
+    except ImportError as exc:
+        raise ImportError("datasets library required. Install with: pip install datasets") from exc
+
+    print(
+        f"Loading instruction dialogues from {dataset_name} "
+        f"(split={split}, offset={offset}, max_samples={max_samples})..."
+    )
+    stream = load_dataset(dataset_name, split=split, streaming=True)
+    if offset > 0:
+        stream = stream.skip(offset)
+    if max_samples is not None and max_samples > 0:
+        stream = stream.take(max_samples)
+
+    examples: List[Dict[str, Any]] = []
+    for record in stream:
+        ex = ultrachat_record_to_example(record)
+        if ex is not None:
+            examples.append(ex)
+    return examples
+
+
 def deduplicate_qa(examples: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Deduplicate QA pairs by normalized question and answer."""
+    """Deduplicate single-turn QA or multi-turn message examples."""
     seen = set()
     unique = []
     for ex in examples:
-        key_str = f"{ex['question'].strip().lower()}||{ex['answer'].strip().lower()}"
+        if "messages" in ex:
+            parts = [
+                f"{m.get('role', '')}:{str(m.get('content', '')).strip().lower()}"
+                for m in ex["messages"]
+            ]
+            key_str = "||".join(parts)
+        else:
+            key_str = f"{ex['question'].strip().lower()}||{ex['answer'].strip().lower()}"
         digest = hashlib.sha256(key_str.encode("utf-8")).hexdigest()
         if digest not in seen:
             seen.add(digest)
@@ -181,17 +237,25 @@ def format_for_training(
     chat_template: str = "chatml",
     system_prompt: str = "You are a helpful assistant.",
 ):
-    """Format QA examples into ChatML JSONL records."""
+    """Format QA or multi-turn dialogue examples into ChatML JSONL records."""
     from models.tokenizer import apply_chat_template
 
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:
         for ex in examples:
-            messages = []
-            if system_prompt:
-                messages.append({"role": "system", "content": system_prompt})
-            messages.append({"role": "user", "content": ex["question"]})
-            messages.append({"role": "assistant", "content": ex["answer"]})
+            messages: List[Dict[str, str]] = []
+            if "messages" in ex:
+                existing_msgs = ex["messages"]
+                has_system = bool(existing_msgs and existing_msgs[0].get("role") == "system")
+                if system_prompt and not has_system:
+                    messages.append({"role": "system", "content": system_prompt})
+                for msg in existing_msgs:
+                    messages.append({"role": str(msg["role"]), "content": str(msg["content"])})
+            else:
+                if system_prompt:
+                    messages.append({"role": "system", "content": system_prompt})
+                messages.append({"role": "user", "content": ex["question"]})
+                messages.append({"role": "assistant", "content": ex["answer"]})
 
             text = apply_chat_template(
                 messages,
@@ -237,7 +301,11 @@ def split_data(
 def main():
     parser = argparse.ArgumentParser(description="Prepare instruction tuning data")
     parser.add_argument("--output-dir", type=str, default="data", help="Output directory")
-    parser.add_argument("--num-synthetic", type=int, default=200, help="Number of synthetic/curated examples")
+    parser.add_argument("--dataset", type=str, default="openbmb/UltraChat", help="Hugging Face dataset name (or 'none' to skip)")
+    parser.add_argument("--split", type=str, default="train", help="Hugging Face dataset split")
+    parser.add_argument("--max-samples", type=int, default=10000, help="Max dialogues to load from HF dataset")
+    parser.add_argument("--offset", type=int, default=0, help="Initial dialogues to skip (for disjoint pretrain/SFT slices)")
+    parser.add_argument("--num-synthetic", type=int, default=0, help="Number of synthetic/curated examples")
     parser.add_argument("--input-file", type=str, default=None, help="Optional existing QA JSONL file")
     parser.add_argument("--chat-template", type=str, default="chatml", help="Chat template")
     parser.add_argument("--val-ratio", type=float, default=0.1, help="Validation split ratio")
@@ -250,6 +318,15 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     all_examples: List[Dict[str, Any]] = []
+    if args.dataset and args.dataset.lower() != "none" and not args.input_file:
+        all_examples.extend(
+            load_ultrachat_conversations(
+                dataset_name=args.dataset,
+                split=args.split,
+                max_samples=args.max_samples,
+                offset=args.offset,
+            )
+        )
     if args.num_synthetic > 0:
         all_examples.extend(create_synthetic_qa(args.num_synthetic, seed=args.seed))
     if args.input_file:
@@ -259,7 +336,9 @@ def main():
         all_examples = deduplicate_qa(all_examples)
 
     if not all_examples:
-        raise ValueError("No examples prepared! Provide --num-synthetic > 0 or --input-file.")
+        raise ValueError(
+            "No examples prepared! Provide --dataset, --num-synthetic > 0, or --input-file."
+        )
 
     combined_path = output_dir / "instruct_combined.jsonl"
     format_for_training(
@@ -280,6 +359,10 @@ def main():
     )
 
     metadata = {
+        "dataset": args.dataset if (args.dataset and args.dataset.lower() != "none" and not args.input_file) else None,
+        "split": args.split,
+        "offset": args.offset,
+        "max_samples": args.max_samples,
         "chat_template": args.chat_template,
         "system_prompt": args.system_prompt,
         "val_ratio": args.val_ratio,

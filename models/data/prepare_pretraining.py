@@ -1,4 +1,4 @@
-"""Data preparation for pretraining on Wikipedia or raw text corpora."""
+"""Data preparation for pretraining on openbmb/UltraChat or raw text corpora."""
 
 import argparse
 import hashlib
@@ -18,54 +18,73 @@ except ImportError:
     HF_DATASETS_AVAILABLE = False
 
 
-def download_wikipedia(
+def _format_ultrachat_turns(turns: object) -> str:
+    """Join multi-turn UltraChat dialogue list into a clean document string."""
+    if not isinstance(turns, list):
+        return ""
+    cleaned_turns = [str(turn).strip() for turn in turns if turn is not None and str(turn).strip()]
+    return "\n\n".join(cleaned_turns)
+
+
+def download_ultrachat(
     output_dir: str,
-    language: str = "en",
-    date: str = "20240101",
+    dataset_name: str = "openbmb/UltraChat",
     split: str = "train",
-    num_proc: int = 4,
     max_samples: Optional[int] = None,
+    offset: int = 0,
 ) -> str:
-    """Download Wikipedia dataset from Hugging Face (or wikimedia/wikipedia)."""
+    """Download openbmb/UltraChat (or a streamed slice) and save it to disk."""
     if not HF_DATASETS_AVAILABLE:
         raise ImportError("datasets library required. Install with: pip install datasets")
 
-    output_path = Path(output_dir) / f"wikipedia_{language}_{date}"
+    safe_name = dataset_name.replace("/", "_")
+    output_path = Path(output_dir) / f"{safe_name}_{split}"
     output_path.mkdir(parents=True, exist_ok=True)
-
-    dataset_slice = f"{split}[:{max_samples}]" if max_samples else split
-    print(f"Downloading Wikipedia {language} ({date}, split={dataset_slice})...")
-    try:
-        dataset = load_dataset(
-            "wikimedia/wikipedia",
-            f"{date}.{language}",
-            split=dataset_slice,
-            num_proc=num_proc if not max_samples else 1,
-            cache_dir=str(output_path / "cache"),
-        )
-    except Exception:
-        dataset = load_dataset(
-            "wikipedia",
-            language=language,
-            date=date,
-            split=dataset_slice,
-            num_proc=num_proc if not max_samples else 1,
-            cache_dir=str(output_path / "cache"),
-        )
-
     saved_path = output_path / "dataset"
+
+    if max_samples is not None or offset > 0:
+        print(
+            f"Streaming {dataset_name} (split={split}, offset={offset}, max_samples={max_samples})..."
+        )
+        stream = load_dataset(dataset_name, split=split, streaming=True)
+        if offset > 0:
+            stream = stream.skip(offset)
+        if max_samples is not None:
+            stream = stream.take(max_samples)
+        records = list(stream)
+        dataset = Dataset.from_list(records)
+    else:
+        print(f"Downloading {dataset_name} (split={split})...")
+        dataset = load_dataset(
+            dataset_name,
+            split=split,
+            cache_dir=str(output_path / "cache"),
+        )
+
     dataset.save_to_disk(str(saved_path))
     return str(saved_path)
 
 
-def extract_text_from_wikipedia(dataset_path: str) -> Iterator[str]:
-    """Yield text articles from a saved Hugging Face dataset."""
+def extract_text_from_ultrachat(dataset_path: str) -> Iterator[str]:
+    """Yield dialogue documents from a saved openbmb/UltraChat Hugging Face dataset."""
     if not HF_DATASETS_AVAILABLE:
         raise ImportError("datasets library required")
 
     dataset = Dataset.load_from_disk(dataset_path)
     for example in dataset:
-        text = example.get("text", "")
+        text = ""
+        if "data" in example and example["data"]:
+            text = _format_ultrachat_turns(example["data"])
+        elif "messages" in example and example["messages"]:
+            turns = [
+                m.get("content", "")
+                for m in example["messages"]
+                if isinstance(m, dict) and m.get("content")
+            ]
+            text = _format_ultrachat_turns(turns)
+        elif "text" in example and example["text"]:
+            text = str(example["text"])
+
         if text and len(text.strip()) > 100:
             yield text
 
@@ -346,12 +365,15 @@ def prepare_instruction_data(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Prepare pretraining data from Wikipedia or local text")
+    parser = argparse.ArgumentParser(
+        description="Prepare pretraining data from openbmb/UltraChat or local text"
+    )
     parser.add_argument("--output-dir", type=str, default="data", help="Output directory")
     parser.add_argument("--input-path", type=str, default=None, help="Optional local .txt/.jsonl file or dir")
-    parser.add_argument("--language", type=str, default="en", help="Wikipedia language")
-    parser.add_argument("--date", type=str, default="20240101", help="Wikipedia dump date")
-    parser.add_argument("--max-samples", type=int, default=None, help="Max Wikipedia articles to download")
+    parser.add_argument("--dataset", type=str, default="openbmb/UltraChat", help="Hugging Face dataset name")
+    parser.add_argument("--split", type=str, default="train", help="Dataset split")
+    parser.add_argument("--max-samples", type=int, default=None, help="Max dialogues to download")
+    parser.add_argument("--offset", type=int, default=0, help="Number of initial examples to skip")
     parser.add_argument("--vocab-size", type=int, default=16000, help="Tokenizer vocab size")
     parser.add_argument("--block-size", type=int, default=2048, help="Sequence length")
     parser.add_argument("--val-ratio", type=float, default=0.01, help="Validation split ratio")
@@ -359,7 +381,7 @@ def main():
     parser.add_argument("--tokenizer-dir", type=str, default="artifacts/tokenizer", help="Tokenizer output/load dir")
     parser.add_argument("--min-length", type=int, default=100, help="Minimum document length in chars")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")
-    parser.add_argument("--skip-download", action="store_true", help="Skip Wikipedia download")
+    parser.add_argument("--skip-download", action="store_true", help="Skip dataset download and load saved disk copy")
     args = parser.parse_args()
 
     output_dir = Path(args.output_dir)
@@ -367,18 +389,20 @@ def main():
         docs = list(extract_text_from_files(Path(args.input_path)))
         source_name = f"local:{args.input_path}"
     else:
-        wiki_dir = output_dir / f"wikipedia_{args.language}_{args.date}"
+        safe_name = args.dataset.replace("/", "_")
+        ds_dir = output_dir / f"{safe_name}_{args.split}"
         if not args.skip_download:
-            dataset_path = download_wikipedia(
+            dataset_path = download_ultrachat(
                 str(output_dir),
-                language=args.language,
-                date=args.date,
+                dataset_name=args.dataset,
+                split=args.split,
                 max_samples=args.max_samples,
+                offset=args.offset,
             )
         else:
-            dataset_path = str(wiki_dir / "dataset")
-        docs = list(extract_text_from_wikipedia(dataset_path))
-        source_name = f"wikipedia:{args.language}:{args.date}"
+            dataset_path = str(ds_dir / "dataset")
+        docs = list(extract_text_from_ultrachat(dataset_path))
+        source_name = f"{args.dataset}:{args.split}"
 
     meta = prepare_pretraining_corpus(
         docs=docs,

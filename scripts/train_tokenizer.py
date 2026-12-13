@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Train BPE tokenizer on Wikipedia data."""
+"""Train BPE tokenizer on openbmb/UltraChat or local corpus data."""
 
 import argparse
 import sys

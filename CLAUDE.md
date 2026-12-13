@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**LLM Studio** — An end-to-end language-model engineering project that builds a decoder-only Transformer from random initialization, trains it on Wikipedia, instruction-tunes it for Q&A, and serves it via a FastAPI backend with a React/TypeScript chat frontend.
+**LLM Studio** — An end-to-end language-model engineering project that builds a decoder-only Transformer from random initialization, trains it on `openbmb/UltraChat`, instruction-tunes it for Q&A, and serves it via a FastAPI backend with a React/TypeScript chat frontend.
 
 **Architecture**: Monorepo with `models/` (ML code), `backend/` (FastAPI server), `frontend/` (React app).
 
@@ -19,7 +19,7 @@ llm-studio/
 ├── models/                    # ML code - model, training, inference, data
 │   ├── architecture/          # Transformer components (RMSNorm, RoPE, Attention, SwiGLU, TransformerBlock, GPT)
 │   ├── configs/               # YAML configs (gpt_base_150m.yaml, gpt_instruct_150m.yaml, pretraining.yaml, instruction_tuning.yaml)
-│   ├── data/                  # Dataset classes, Wikipedia/instruction data preparation
+│   ├── data/                  # Dataset classes, openbmb/UltraChat & instruction data preparation
 │   ├── inference/             # Sampling, KV cache, InferenceEngine, streaming
 │   ├── tokenizer/             # BPE tokenizer wrapper, ChatML chat template
 │   ├── training/              # Optimizer, scheduler, checkpoint, metrics, trainer, pretrain/finetune scripts
@@ -163,7 +163,7 @@ Config: `models/configs/gpt_base_150m.yaml`
 
 ### Training Pipeline
 
-1. **Pretraining**: Next-token prediction on Wikipedia (causal LM)
+1. **Pretraining**: Next-token prediction on `openbmb/UltraChat` (causal LM)
 2. **Fine-tuning**: Supervised instruction tuning with loss masking (only assistant tokens)
 3. **Checkpointing**: Resumable with model, optimizer, scheduler, RNG states, step, config
 4. **Mixed precision**: bf16 with gradient accumulation
@@ -451,7 +451,7 @@ Never invent metrics. If not measured, don't claim it.
 - [x] **E2E tests** - Cypress/Playwright tests for critical user flows
 
 ### Training & Data Pipeline
-- [x] **Wikipedia data preparation** - Script to download and process Wikipedia dump
+- [x] **Pretraining data preparation** - Script to download and process `openbmb/UltraChat`
 - [x] **Instruction data preparation** - Script to prepare instruction tuning datasets
 - [x] **Tokenizer training script** - Verify `scripts/train_tokenizer.py` works end-to-end
 - [x] **Pretraining script** - Verify `scripts/pretrain.py` works end-to-end

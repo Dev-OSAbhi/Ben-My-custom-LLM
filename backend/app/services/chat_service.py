@@ -201,6 +201,7 @@ class ChatService:
             tokenizer=engine.tokenizer,
             context_length=engine.model.config.context_length,
             max_new_tokens=gen_config.max_new_tokens,
+            training_stage=metadata.training_stage,
         )
 
         generation_id = str(uuid.uuid4())
@@ -434,12 +435,23 @@ class ChatService:
             if msg.status != MessageStatus.FAILED.value
         ]
 
+    def _format_messages(self, messages: List[dict], training_stage: str) -> str:
+        """Format conversation history according to the model's training stage."""
+        if training_stage == "pretrained":
+            return "\n\n".join(msg["content"] for msg in messages if msg.get("content"))
+        return apply_chat_template(
+            messages,
+            template=ChatTemplate.CHATML,
+            add_generation_prompt=True,
+        )
+
     def _build_prompt_within_budget(
         self,
         messages: List[dict],
         tokenizer,
         context_length: int,
         max_new_tokens: int,
+        training_stage: str = "instruction_tuned",
     ) -> tuple[str, int]:
         """Keep the most recent messages while preserving valid message boundaries."""
         max_prompt_tokens = max(1, context_length - max_new_tokens)
@@ -447,21 +459,13 @@ class ChatService:
         # Try including progressively fewer older messages while always keeping the latest user message
         for start_idx in range(len(messages)):
             candidate = messages[start_idx:]
-            prompt = apply_chat_template(
-                candidate,
-                template=ChatTemplate.CHATML,
-                add_generation_prompt=True,
-            )
+            prompt = self._format_messages(candidate, training_stage)
             n_tokens = len(tokenizer.encode(prompt, add_special_tokens=False))
             if n_tokens <= max_prompt_tokens:
                 return prompt, n_tokens
 
         # Even the single latest message alone exceeded budget
-        latest_prompt = apply_chat_template(
-            messages[-1:],
-            template=ChatTemplate.CHATML,
-            add_generation_prompt=True,
-        )
+        latest_prompt = self._format_messages(messages[-1:], training_stage)
         n_tokens = len(tokenizer.encode(latest_prompt, add_special_tokens=False))
         raise ContextLengthExceededError(n_tokens, max_prompt_tokens)
 

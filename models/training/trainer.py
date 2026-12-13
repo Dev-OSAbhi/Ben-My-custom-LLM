@@ -289,6 +289,8 @@ class Trainer:
         self.step = checkpoint.get("step", 0)
         self.epoch = checkpoint.get("epoch", 0)
         self.best_val_loss = checkpoint.get("metrics", {}).get("val_loss", float("inf"))
+        if hasattr(self.scheduler, "max_steps"):
+            setattr(self.scheduler, "max_steps", self.config.max_steps)
 
         if "rng_state" in checkpoint:
             set_rng_state(checkpoint["rng_state"])
@@ -301,9 +303,9 @@ class Trainer:
         print(f"Model parameters: {self.model.num_parameters():,}")
         print(f"Device: {self.device}, Precision: {self.config.precision}")
 
-        # Resume from latest if exists
+        # Resume from latest if exists and not already loaded via load_checkpoint()
         latest = self.checkpoint_manager.get_latest_path()
-        if latest:
+        if latest and self.step == 0:
             print(f"Resuming from {latest}")
             self.load_checkpoint(str(latest))
 
