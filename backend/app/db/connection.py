@@ -4,6 +4,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncGenerator, Optional
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import (
@@ -21,10 +22,32 @@ logger = logging.getLogger(__name__)
 
 
 def _normalize_async_url(url: str) -> str:
-    if url.startswith("postgresql://"):
-        return url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    if url.startswith("sqlite://") and "+aiosqlite" not in url:
+    url = url.strip()
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+    elif url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    elif url.startswith("sqlite://") and "+aiosqlite" not in url:
         return url.replace("sqlite://", "sqlite+aiosqlite://", 1)
+
+    if url.startswith("postgresql+asyncpg://"):
+        parts = urlsplit(url)
+        if parts.query:
+            params = parse_qsl(parts.query, keep_blank_values=True)
+            has_ssl = any(k == "ssl" for k, _ in params)
+            cleaned: list[tuple[str, str]] = []
+            for key, value in params:
+                if key == "sslmode":
+                    if not has_ssl and value:
+                        cleaned.append(("ssl", value))
+                        has_ssl = True
+                    continue
+                if key == "channel_binding":
+                    continue
+                cleaned.append((key, value))
+            url = urlunsplit(
+                (parts.scheme, parts.netloc, parts.path, urlencode(cleaned), parts.fragment)
+            )
     return url
 
 

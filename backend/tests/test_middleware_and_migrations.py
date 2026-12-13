@@ -335,3 +335,35 @@ async def test_google_oauth_jwt_and_endpoint_user_ownership(client, monkeypatch)
         settings.google_redirect_uri = orig_redirect
         settings.frontend_url = orig_frontend
         settings.enable_auth = orig_auth
+
+
+def test_normalize_async_url_for_neon_and_hosted_postgres():
+    from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
+    from sqlalchemy.engine import make_url
+
+    from backend.app.db.connection import _normalize_async_url
+
+    neon_url = (
+        "postgresql://neondb_owner:secret@ep-cool-rain-123.us-east-2.aws.neon.tech/"
+        "neondb?sslmode=require&channel_binding=require"
+    )
+    normalized = _normalize_async_url(neon_url)
+    assert normalized == (
+        "postgresql+asyncpg://neondb_owner:secret@ep-cool-rain-123.us-east-2.aws.neon.tech/"
+        "neondb?ssl=require"
+    )
+
+    _, connect_kwargs = PGDialect_asyncpg().create_connect_args(make_url(normalized))
+    assert connect_kwargs["ssl"] == "require"
+    assert "sslmode" not in connect_kwargs
+    assert "channel_binding" not in connect_kwargs
+
+    aiven_url = "postgres://avnadmin:pass@pg-host.aivencloud.com:12345/defaultdb?sslmode=require"
+    assert _normalize_async_url(aiven_url) == (
+        "postgresql+asyncpg://avnadmin:pass@pg-host.aivencloud.com:12345/defaultdb?ssl=require"
+    )
+
+
+def test_alembic_ini_defers_to_settings_database_url():
+    cfg = Config("backend/alembic.ini")
+    assert not cfg.get_main_option("sqlalchemy.url")
