@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { X } from 'lucide-react';
+import { useAuth } from './hooks/useAuth';
 import { useModels } from './hooks/useModels';
 import { useConversations } from './hooks/useConversations';
 import { useChat } from './hooks/useChat';
@@ -29,6 +30,16 @@ export function App() {
   const { theme, toggleTheme } = useTheme();
 
   const {
+    user,
+    isAuthenticated,
+    loading: authLoading,
+    error: authError,
+    signInWithGoogle,
+    signOut,
+    clearError: clearAuthError,
+  } = useAuth();
+
+  const {
     models,
     loading: modelsLoading,
     switchingModelId,
@@ -45,7 +56,7 @@ export function App() {
     deleteConversation,
     refresh: refetchConversations,
     clearError: clearConversationsError,
-  } = useConversations();
+  } = useConversations({ autoLoad: isAuthenticated });
 
   useEffect(() => {
     if (!selectedModelId && models.length > 0) {
@@ -83,6 +94,7 @@ export function App() {
     sendMessage,
     cancelGeneration,
     clearError: clearChatError,
+    setMessages,
   } = useChat({
     model: effectiveModelId,
     conversationId: activeConversationId ?? undefined,
@@ -127,41 +139,47 @@ export function App() {
   );
 
   const handleNewConversation = useCallback(() => {
+    if (!isAuthenticated) return;
     setActiveConversationId(null);
     if (window.innerWidth <= 768) {
       setIsSidebarCollapsed(true);
     }
-  }, []);
+  }, [isAuthenticated]);
 
-  const handleSelectConversation = useCallback((id: string) => {
-    setActiveConversationId(id);
-    if (window.innerWidth <= 768) {
-      setIsSidebarCollapsed(true);
-    }
-  }, []);
+  const handleSelectConversation = useCallback(
+    (id: string) => {
+      if (!isAuthenticated) return;
+      setActiveConversationId(id);
+      if (window.innerWidth <= 768) {
+        setIsSidebarCollapsed(true);
+      }
+    },
+    [isAuthenticated]
+  );
 
   const handleDeleteConversation = useCallback(
     async (id: string, event: React.MouseEvent) => {
       event.stopPropagation();
+      if (!isAuthenticated) return;
       await deleteConversation(id);
       if (activeConversationId === id) {
         setActiveConversationId(null);
       }
     },
-    [activeConversationId, deleteConversation]
+    [isAuthenticated, activeConversationId, deleteConversation]
   );
 
   const handleSendMessage = useCallback(
     async (message: string) => {
-      if (!effectiveModelId) return;
+      if (!isAuthenticated || !effectiveModelId) return;
       await sendMessage(message, generationParams);
     },
-    [effectiveModelId, sendMessage, generationParams]
+    [isAuthenticated, effectiveModelId, sendMessage, generationParams]
   );
 
   const handleRegenerate = useCallback(
     async (messageId: string) => {
-      if (!effectiveModelId || isGenerating) return;
+      if (!isAuthenticated || !effectiveModelId || isGenerating) return;
       const idx = messages.findIndex((m) => m.id === messageId);
       if (idx <= 0) return;
       for (let i = idx - 1; i >= 0; i--) {
@@ -171,18 +189,28 @@ export function App() {
         }
       }
     },
-    [effectiveModelId, isGenerating, messages, sendMessage, generationParams]
+    [isAuthenticated, effectiveModelId, isGenerating, messages, sendMessage, generationParams]
   );
 
+  const handleSignOut = useCallback(() => {
+    signOut();
+    setActiveConversationId(null);
+    setMessages([]);
+  }, [signOut, setMessages]);
+
   const globalError =
-    modelsError?.message || chatError?.message || conversationsError?.message || null;
+    authError?.message || modelsError?.message || chatError?.message || conversationsError?.message || null;
   const dismissGlobalError = useCallback(() => {
+    clearAuthError();
     clearModelsError();
     clearChatError();
     clearConversationsError();
-  }, [clearModelsError, clearChatError, clearConversationsError]);
+  }, [clearAuthError, clearModelsError, clearChatError, clearConversationsError]);
 
-  const showHomeScreen = !activeConversationId || (messages.length === 0 && !isGenerating && !isLoadingMessages);
+  const showHomeScreen =
+    !isAuthenticated ||
+    !activeConversationId ||
+    (messages.length === 0 && !isGenerating && !isLoadingMessages);
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
 
   if (modelsLoading && models.length === 0) {
@@ -212,14 +240,15 @@ export function App() {
         )}
 
         <Sidebar
-          conversations={conversations}
-          activeConversationId={activeConversationId}
+          conversations={isAuthenticated ? conversations : []}
+          activeConversationId={isAuthenticated ? activeConversationId : null}
           onSelectConversation={handleSelectConversation}
           onNewConversation={handleNewConversation}
           onDeleteConversation={handleDeleteConversation}
           loading={conversationsLoading}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={() => setIsSidebarCollapsed((prev) => !prev)}
+          isAuthenticated={isAuthenticated}
         />
 
         <main className={styles.main}>
@@ -233,6 +262,11 @@ export function App() {
             onOpenSettings={() => setShowSettingsModal(true)}
             onToggleTheme={toggleTheme}
             theme={theme}
+            isAuthenticated={isAuthenticated}
+            user={user}
+            authLoading={authLoading}
+            onSignInWithGoogle={signInWithGoogle}
+            onSignOut={handleSignOut}
           />
 
           {showHomeScreen ? (
@@ -246,9 +280,17 @@ export function App() {
                     onSend={handleSendMessage}
                     onStop={cancelGeneration}
                     isGenerating={isGenerating}
-                    disabled={models.length === 0}
-                    placeholder="Ask anything"
+                    disabled={!isAuthenticated || models.length === 0}
+                    placeholder={
+                      !isAuthenticated ? 'Sign in with Google to start chatting' : 'Ask anything'
+                    }
                   />
+
+                  {!isAuthenticated && (
+                    <p className={styles.authNotice}>
+                      Sign in with Google in the top right to send messages and view your chat history.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -279,8 +321,10 @@ export function App() {
                 onSend={handleSendMessage}
                 onStop={cancelGeneration}
                 isGenerating={isGenerating}
-                disabled={models.length === 0}
-                placeholder="Ask anything"
+                disabled={!isAuthenticated || models.length === 0}
+                placeholder={
+                  !isAuthenticated ? 'Sign in with Google to start chatting' : 'Ask anything'
+                }
               />
             </>
           )}

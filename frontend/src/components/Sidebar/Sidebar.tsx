@@ -12,6 +12,7 @@ interface SidebarProps {
   loading?: boolean;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
+  isAuthenticated?: boolean;
 }
 
 export function BrandMark({ className }: { className?: string }) {
@@ -43,6 +44,7 @@ export function Sidebar({
   loading,
   isCollapsed = false,
   onToggleCollapse,
+  isAuthenticated = true,
 }: SidebarProps) {
   const getTitle = (conversation: Conversation) => {
     return conversation.title || 'New conversation';
@@ -100,8 +102,9 @@ export function Sidebar({
           type="button"
           className={styles.navAction}
           onClick={onNewConversation}
+          disabled={!isAuthenticated}
           aria-label="New chat"
-          title="New chat"
+          title={isAuthenticated ? 'New chat' : 'Sign in with Google to start a new chat'}
         >
           <svg
             viewBox="0 0 24 24"
@@ -133,7 +136,14 @@ export function Sidebar({
         </div>
 
         <nav className={styles.list} aria-label="Conversation history">
-          {loading ? (
+          {!isAuthenticated ? (
+            <div className={styles.emptyWrapper}>
+              <EmptyState
+                title="Sign in required"
+                description="Sign in with Google to view your chats"
+              />
+            </div>
+          ) : loading ? (
             <div className={styles.loading} aria-busy="true">
               <div className={styles.loadingItem} />
               <div className={styles.loadingItem} />

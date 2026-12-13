@@ -16,12 +16,18 @@ vi.mock('../services/api', () => ({
     getConversation: vi.fn(),
     chatStream: vi.fn(),
     cancelGeneration: vi.fn(),
+    getAuthToken: vi.fn(),
+    setAuthToken: vi.fn(),
+    clearAuthToken: vi.fn(),
+    getAuthMe: vi.fn(),
+    getGoogleLoginUrl: vi.fn(() => '/api/auth/google/login'),
   },
 }));
 
 describe('App End-to-End Flow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(api.getAuthToken).mockReturnValue(null);
     vi.mocked(api.getModels).mockResolvedValue({ models: mockModels, total: 2 });
     vi.mocked(api.getConversations).mockResolvedValue({
       conversations: mockConversations,
@@ -33,7 +39,28 @@ describe('App End-to-End Flow', () => {
     vi.mocked(api.unloadModel).mockResolvedValue({ status: 'unloaded', model_id: 'gpt-instruct' });
   });
 
-  it('renders original home hero and streams a response into chat view', async () => {
+  it('blocks chat history and message sending until the user signs in with Google', async () => {
+    render(<App />);
+
+    await waitFor(() => expect(screen.getByText('What can I help with?')).toBeInTheDocument());
+    expect(screen.getByLabelText('Sign in with Google')).toBeInTheDocument();
+    expect(screen.getByText('Sign in required')).toBeInTheDocument();
+    expect(api.getConversations).not.toHaveBeenCalled();
+
+    const input = screen.getByLabelText('Message input');
+    expect(input).toBeDisabled();
+    expect(screen.getByLabelText('New chat')).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Send message'));
+    expect(api.chatStream).not.toHaveBeenCalled();
+  });
+
+  it('renders home hero and streams a response into chat view when authenticated', async () => {
+    vi.mocked(api.getAuthToken).mockReturnValue('jwt-token');
+    vi.mocked(api.getAuthMe).mockResolvedValue({
+      authenticated: true,
+      auth_enabled: true,
+      user: { sub: 'google-1', email: 'user@example.com', name: 'Alex' },
+    });
     vi.mocked(api.chatStream).mockImplementation(async (_req, onChunk, _onErr, onComplete) => {
       onChunk({ text: 'Binary search ', generation_id: 'gen-9', conversation_id: 'conv-9' });
       onChunk({ text: 'runs in O(log n).', generation_id: 'gen-9', conversation_id: 'conv-9' });
@@ -49,10 +76,12 @@ describe('App End-to-End Flow', () => {
 
     render(<App />);
 
-    await waitFor(() => expect(screen.getByText('What can I help with?')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Alex')).toBeInTheDocument());
     expect(screen.getByText('GPT Instruct (150M)')).toBeInTheDocument();
+    expect(api.getConversations).toHaveBeenCalledTimes(1);
 
     const input = screen.getByLabelText('Message input');
+    expect(input).not.toBeDisabled();
     fireEvent.change(input, { target: { value: 'What is binary search?' } });
     fireEvent.click(screen.getByLabelText('Send message'));
 

@@ -74,6 +74,12 @@ describe('Frontend Hooks Integration', () => {
     expect(result.current.conversations).toHaveLength(1);
   });
 
+  it('useConversations skips loading when autoLoad is false', () => {
+    const { result } = renderHook(() => useConversations({ autoLoad: false }));
+    expect(api.getConversations).not.toHaveBeenCalled();
+    expect(result.current.conversations).toEqual([]);
+  });
+
   it('useChat streams chunks and cancels cleanly', async () => {
     vi.mocked(api.chatStream).mockImplementation(async (_req, onChunk, _onErr, onComplete) => {
       onChunk({ text: 'Hello', generation_id: 'gen-1', conversation_id: 'conv-new' });

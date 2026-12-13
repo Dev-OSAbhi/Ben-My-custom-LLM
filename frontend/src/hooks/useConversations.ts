@@ -121,6 +121,12 @@ export function useConversations({
   useEffect(() => {
     if (autoLoad) {
       fetchConversations(0, false);
+    } else {
+      setConversations([]);
+      setTotal(0);
+      setOffset(0);
+      setError(null);
+      setLoading(false);
     }
   }, [fetchConversations, autoLoad]);
 

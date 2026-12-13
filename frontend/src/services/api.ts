@@ -2,6 +2,7 @@
 
 import axios, { AxiosError, AxiosInstance } from 'axios';
 import type {
+  AuthMeResponse,
   ChatRequest,
   ChatResponse,
   ChatStreamChunk,
@@ -125,6 +126,9 @@ class ApiService {
       });
 
       if (!response.ok) {
+        if (response.status === 401) {
+          localStorage.removeItem('auth_token');
+        }
         let message = `Request failed (${response.status})`;
         try {
           const body = (await response.json()) as { detail?: string };
@@ -270,6 +274,28 @@ class ApiService {
       `/conversations/${conversationId}/messages`,
       { params: { limit, offset } }
     );
+    return response.data;
+  }
+
+  // Auth
+  getAuthToken(): string | null {
+    return localStorage.getItem('auth_token');
+  }
+
+  setAuthToken(token: string): void {
+    localStorage.setItem('auth_token', token);
+  }
+
+  clearAuthToken(): void {
+    localStorage.removeItem('auth_token');
+  }
+
+  getGoogleLoginUrl(): string {
+    return `${API_BASE_URL}/auth/google/login`;
+  }
+
+  async getAuthMe(): Promise<AuthMeResponse> {
+    const response = await this.client.get<AuthMeResponse>('/auth/me');
     return response.data;
   }
 

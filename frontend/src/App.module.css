@@ -119,6 +119,13 @@
   text-align: center;
 }
 
+.authNotice {
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+  text-align: center;
+  margin-top: -10px;
+}
+
 /* Active Chat Area */
 .chatArea {
   flex: 1;

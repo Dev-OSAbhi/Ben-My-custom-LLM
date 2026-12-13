@@ -50,10 +50,12 @@ describe('Frontend Components', () => {
     spy.mockRestore();
   });
 
-  it('ChatHeader renders ModelSelector, settings, and theme toggle', () => {
+  it('ChatHeader renders ModelSelector, settings, theme toggle, and Google sign-in/user menu', () => {
     const onSettings = vi.fn();
     const onTheme = vi.fn();
-    render(
+    const onGoogle = vi.fn();
+    const onSignOut = vi.fn();
+    const { rerender } = render(
       <ChatHeader
         models={mockModels}
         selectedModelId="gpt-instruct"
@@ -61,6 +63,8 @@ describe('Frontend Components', () => {
         onOpenSettings={onSettings}
         onToggleTheme={onTheme}
         theme="dark"
+        isAuthenticated={false}
+        onSignInWithGoogle={onGoogle}
       />
     );
     expect(screen.getByText('GPT Instruct (150M)')).toBeInTheDocument();
@@ -68,6 +72,22 @@ describe('Frontend Components', () => {
     expect(onSettings).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByLabelText('Switch to light theme'));
     expect(onTheme).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByLabelText('Sign in with Google'));
+    expect(onGoogle).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ChatHeader
+        models={mockModels}
+        selectedModelId="gpt-instruct"
+        onModelSelect={vi.fn()}
+        isAuthenticated={true}
+        user={{ id: 'u1', name: 'Abhinav', email: 'a@example.com' }}
+        onSignOut={onSignOut}
+      />
+    );
+    expect(screen.getByText('Abhinav')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Sign out'));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
   it('ModelSelector opens dropdown and selects model', () => {
@@ -104,6 +124,22 @@ describe('Frontend Components', () => {
     expect(onNew).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByLabelText('Delete Binary search explanation'));
     expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  it('Sidebar hides conversations and disables new chat when unauthenticated', () => {
+    render(
+      <Sidebar
+        conversations={mockConversations}
+        activeConversationId="conv-1"
+        onSelectConversation={vi.fn()}
+        onNewConversation={vi.fn()}
+        onDeleteConversation={vi.fn()}
+        isAuthenticated={false}
+      />
+    );
+    expect(screen.queryByText('Binary search explanation')).toBeNull();
+    expect(screen.getByText('Sign in required')).toBeInTheDocument();
+    expect(screen.getByLabelText('New chat')).toBeDisabled();
   });
 
   it('ChatMessage escapes HTML (XSS protection) and exposes regenerate', () => {
