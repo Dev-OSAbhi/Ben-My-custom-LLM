@@ -17,9 +17,17 @@ export interface UseModelsReturn {
   clearError: () => void;
 }
 
-export function useModels(initialModelId?: string): UseModelsReturn {
+interface UseModelsOptions {
+  autoLoad?: boolean;
+}
+
+export function useModels(
+  initialModelId?: string,
+  options: UseModelsOptions = {}
+): UseModelsReturn {
+  const autoLoad = options.autoLoad ?? true;
   const [models, setModels] = useState<Model[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(autoLoad);
   const [switchingModelId, setSwitchingModelId] = useState<string | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [selectedModel, setSelectedModel] = useState<Model | null>(null);
@@ -113,8 +121,15 @@ export function useModels(initialModelId?: string): UseModelsReturn {
   }, [fetchModels]);
 
   useEffect(() => {
-    fetchModels();
-  }, [fetchModels]);
+    if (autoLoad) {
+      fetchModels();
+    } else {
+      setModels([]);
+      setSelectedModel(null);
+      setError(null);
+      setLoading(false);
+    }
+  }, [fetchModels, autoLoad]);
 
   return {
     models,

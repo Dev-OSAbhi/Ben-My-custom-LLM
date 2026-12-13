@@ -2,12 +2,10 @@
 
 ## 1. Environment Configuration
 
-Copy the example environment files and customize secrets/paths:
+Copy the single global `.env.example` at the repository root and customize secrets/paths:
 
 ```bash
 cp .env.example .env
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env
 ```
 
 Never commit `.env` files, model weights, or private tokens.

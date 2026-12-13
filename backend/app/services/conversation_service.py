@@ -52,8 +52,13 @@ class ConversationService:
         except ValueError as exc:
             raise ConversationServiceError("Invalid conversation ID", status_code=400) from exc
 
-    async def create_conversation(self, request: ConversationCreate) -> ConversationResponse:
+    async def create_conversation(
+        self,
+        request: ConversationCreate,
+        user_id: Optional[uuid.UUID] = None,
+    ) -> ConversationResponse:
         conversation = Conversation(
+            user_id=user_id,
             title=request.title or "New Chat",
             model_key=request.model_key,
         )
@@ -76,9 +81,14 @@ class ConversationService:
         limit: int = 50,
         offset: int = 0,
         model_key: Optional[str] = None,
+        user_id: Optional[uuid.UUID] = None,
     ) -> ConversationListResponse:
-        conversations = list(await self.conv_repo.list(limit=limit, offset=offset, model_key=model_key))
-        total = await self.conv_repo.count(model_key=model_key)
+        conversations = list(
+            await self.conv_repo.list(
+                limit=limit, offset=offset, model_key=model_key, user_id=user_id
+            )
+        )
+        total = await self.conv_repo.count(model_key=model_key, user_id=user_id)
         counts = await self.conv_repo.get_message_counts([c.id for c in conversations])
 
         return ConversationListResponse(
@@ -104,9 +114,10 @@ class ConversationService:
         self,
         conversation_id: str,
         include_messages: bool = False,
+        user_id: Optional[uuid.UUID] = None,
     ) -> ConversationResponse:
         conv_uuid = self._parse_uuid(conversation_id)
-        conversation = await self.conv_repo.get_by_id(conv_uuid)
+        conversation = await self.conv_repo.get_by_id(conv_uuid, user_id=user_id)
         if not conversation:
             raise ConversationServiceError("Conversation not found", status_code=404)
 
@@ -132,9 +143,12 @@ class ConversationService:
         self,
         conversation_id: str,
         request: ConversationUpdate,
+        user_id: Optional[uuid.UUID] = None,
     ) -> ConversationResponse:
         conv_uuid = self._parse_uuid(conversation_id)
-        conversation = await self.conv_repo.update(conv_uuid, title=request.title)
+        conversation = await self.conv_repo.update(
+            conv_uuid, user_id=user_id, title=request.title
+        )
         if not conversation:
             raise ConversationServiceError("Conversation not found", status_code=404)
         await self.session.commit()
@@ -151,9 +165,13 @@ class ConversationService:
             message_count=message_count,
         )
 
-    async def delete_conversation(self, conversation_id: str) -> dict:
+    async def delete_conversation(
+        self,
+        conversation_id: str,
+        user_id: Optional[uuid.UUID] = None,
+    ) -> dict:
         conv_uuid = self._parse_uuid(conversation_id)
-        success = await self.conv_repo.delete(conv_uuid)
+        success = await self.conv_repo.delete(conv_uuid, user_id=user_id)
         if not success:
             raise ConversationServiceError("Conversation not found", status_code=404)
         await self.session.commit()
@@ -164,9 +182,10 @@ class ConversationService:
         conversation_id: str,
         limit: int = 100,
         offset: int = 0,
+        user_id: Optional[uuid.UUID] = None,
     ) -> List[MessageResponse]:
         conv_uuid = self._parse_uuid(conversation_id)
-        conversation = await self.conv_repo.get_by_id(conv_uuid)
+        conversation = await self.conv_repo.get_by_id(conv_uuid, user_id=user_id)
         if not conversation:
             raise ConversationServiceError("Conversation not found", status_code=404)
         rows = await self.msg_repo.list_by_conversation(conv_uuid, limit=limit, offset=offset)

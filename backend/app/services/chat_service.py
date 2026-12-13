@@ -66,6 +66,7 @@ class ContextLengthExceededError(ChatServiceError):
 
 # Process-wide generation cancellation & concurrency coordination
 _active_generations: Dict[str, asyncio.Event] = {}
+_generation_owners: Dict[str, Optional[uuid.UUID]] = {}
 _job_semaphore: Optional[asyncio.Semaphore] = None
 _queued_jobs: int = 0
 
@@ -81,23 +82,32 @@ def reset_generation_state():
     """Reset active generation tracking (for tests)."""
     global _job_semaphore, _queued_jobs
     _active_generations.clear()
+    _generation_owners.clear()
     _job_semaphore = None
     _queued_jobs = 0
 
 
-def register_generation(generation_id: str) -> asyncio.Event:
+def register_generation(
+    generation_id: str, user_id: Optional[uuid.UUID] = None
+) -> asyncio.Event:
     event = asyncio.Event()
     _active_generations[generation_id] = event
+    _generation_owners[generation_id] = user_id
     return event
 
 
 def unregister_generation(generation_id: str):
     _active_generations.pop(generation_id, None)
+    _generation_owners.pop(generation_id, None)
 
 
-def request_generation_cancellation(generation_id: str) -> bool:
+def request_generation_cancellation(
+    generation_id: str, user_id: Optional[uuid.UUID] = None
+) -> bool:
     event = _active_generations.get(generation_id)
     if event is None:
+        return False
+    if user_id is not None and _generation_owners.get(generation_id) != user_id:
         return False
     event.set()
     return True
@@ -117,17 +127,23 @@ class ChatService:
         self.manager = get_model_manager()
         self.registry = get_registry()
 
-    async def chat(self, request: ChatRequest) -> ChatResponse:
+    async def chat(
+        self, request: ChatRequest, user_id: Optional[uuid.UUID] = None
+    ) -> ChatResponse:
         """Generate a chat response (non-streaming)."""
         request.stream = False
-        return await self._chat_internal(request)
+        return await self._chat_internal(request, user_id=user_id)
 
-    async def chat_stream(self, request: ChatRequest) -> EventSourceResponse:
+    async def chat_stream(
+        self, request: ChatRequest, user_id: Optional[uuid.UUID] = None
+    ) -> EventSourceResponse:
         """Generate a chat response with streaming (SSE)."""
         request.stream = True
-        return await self._chat_internal(request)
+        return await self._chat_internal(request, user_id=user_id)
 
-    async def _chat_internal(self, request: ChatRequest):
+    async def _chat_internal(
+        self, request: ChatRequest, user_id: Optional[uuid.UUID] = None
+    ):
         global _queued_jobs
 
         metadata = self.registry.get(request.model)
@@ -145,12 +161,14 @@ class ChatService:
                 conv_uuid = uuid.UUID(conversation_id)
             except ValueError as exc:
                 raise ChatServiceError("Invalid conversation ID", status_code=400) from exc
-            conversation = await self.conv_repo.get_by_id(conv_uuid)
+            conversation = await self.conv_repo.get_by_id(conv_uuid, user_id=user_id)
             if not conversation:
                 raise ConversationNotFoundError()
         else:
             title = request.message.strip()[:100] or "New Chat"
-            conversation = Conversation(title=title, model_key=request.model)
+            conversation = Conversation(
+                user_id=user_id, title=title, model_key=request.model
+            )
             conversation = await self.conv_repo.create(conversation)
             conversation_id = str(conversation.id)
 
@@ -217,13 +235,14 @@ class ChatService:
                     conversation_id=conversation_id,
                     model_key=request.model,
                     start_time=start_time,
+                    user_id=user_id,
                 ),
                 media_type="text/event-stream",
             )
 
         semaphore = _get_job_semaphore()
         _queued_jobs += 1
-        cancel_event = register_generation(generation_id)
+        cancel_event = register_generation(generation_id, user_id=user_id)
         try:
             async with semaphore:
                 async with self.manager.use_model(request.model) as active_engine:
@@ -287,12 +306,13 @@ class ChatService:
         conversation_id: str,
         model_key: str,
         start_time: float,
+        user_id: Optional[uuid.UUID] = None,
     ) -> AsyncGenerator[dict, None]:
         """Stream SSE events (token / done / error) using an independent DB session."""
         global _queued_jobs
 
         db = get_db_manager()
-        cancel_event = register_generation(generation_id)
+        cancel_event = register_generation(generation_id, user_id=user_id)
         semaphore = _get_job_semaphore()
         _queued_jobs += 1
 
@@ -469,9 +489,11 @@ class ChatService:
         n_tokens = len(tokenizer.encode(latest_prompt, add_special_tokens=False))
         raise ContextLengthExceededError(n_tokens, max_prompt_tokens)
 
-    async def cancel_generation(self, generation_id: str) -> dict:
+    async def cancel_generation(
+        self, generation_id: str, user_id: Optional[uuid.UUID] = None
+    ) -> dict:
         """Request cancellation of an active generation."""
-        cancelled = request_generation_cancellation(generation_id)
+        cancelled = request_generation_cancellation(generation_id, user_id=user_id)
         return {
             "status": "cancelled" if cancelled else "not_found",
             "generation_id": generation_id,

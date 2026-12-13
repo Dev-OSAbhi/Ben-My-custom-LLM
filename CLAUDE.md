@@ -285,26 +285,13 @@ Config: `models/configs/gpt_base_150m.yaml`
 
 ## Environment Variables
 
-Create `.env` files (not committed):
+Create a single global `.env` file at the repository root from `.env.example` (not committed):
 
-**Backend** (`backend/.env`):
-```
-DATABASE_URL=postgresql+asyncpg://user:pass@localhost:5432/llm_studio
-ARTIFACTS_DIR=/path/to/artifacts
-MODEL_REGISTRY_PATH=/path/to/registry.json
-DEVICE=cuda
-MAX_ACTIVE_JOBS=1
-QUEUE_LENGTH=10
-REQUEST_TIMEOUT=300
-MAX_NEW_TOKENS=2048
-CORS_ORIGINS=http://localhost:5173
-LOG_LEVEL=INFO
+```bash
+cp .env.example .env
 ```
 
-**Frontend** (`frontend/.env`):
-```
-VITE_API_URL=http://localhost:8000
-```
+It configures both the backend (database, model artifacts, Google OAuth + JWT) and the frontend (`VITE_API_URL`, loaded via Vite `envDir`).
 
 ---
 

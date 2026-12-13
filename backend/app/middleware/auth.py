@@ -1,8 +1,10 @@
 """Authentication middleware and JWT helpers."""
 
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
+from fastapi import HTTPException
 from jose import JWTError, jwt
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -16,6 +18,9 @@ PUBLIC_PATHS = {
     "/api/ready",
     "/api/live",
     "/api/auth/token",
+    "/api/auth/google",
+    "/api/auth/google/login",
+    "/api/auth/google/callback",
     "/docs",
     "/redoc",
     "/openapi.json",
@@ -47,6 +52,19 @@ def verify_access_token(token: str) -> Dict[str, Any]:
         settings.jwt_secret,
         algorithms=[settings.jwt_algorithm],
     )
+
+
+def get_current_user_id(request: Request) -> Optional[uuid.UUID]:
+    """Return authenticated user UUID when auth is enabled, or None when disabled."""
+    if not settings.enable_auth:
+        return None
+    raw_uid = getattr(request.state, "user_id", None)
+    if not raw_uid:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    try:
+        return uuid.UUID(str(raw_uid))
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="Invalid authenticated user ID") from exc
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -90,4 +108,5 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         request.state.user = payload
         request.state.user_id = subject
+        request.state.user_role = payload.get("role", "user")
         return await call_next(request)

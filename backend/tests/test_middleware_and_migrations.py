@@ -141,3 +141,197 @@ async def test_user_scoped_conversation_repository_isolation(tmp_path: Path):
             assert await conv_repo.delete(c_alice.id, user_id=alice.id) is True
     finally:
         await db.close()
+
+
+@pytest.mark.asyncio
+async def test_google_oauth_jwt_and_endpoint_user_ownership(client, monkeypatch):
+    import urllib.parse
+
+    import httpx
+
+    from backend.app.api import routes_auth
+
+    orig_client_id = settings.google_client_id
+    orig_client_secret = settings.google_client_secret
+    orig_redirect = settings.google_redirect_uri
+    orig_frontend = settings.frontend_url
+    orig_auth = settings.enable_auth
+
+    settings.google_client_id = "test-google-client-id"
+    settings.google_client_secret = "test-google-client-secret"
+    settings.google_redirect_uri = "http://localhost:8000/api/auth/google/callback"
+    settings.frontend_url = "http://localhost:5173"
+    settings.enable_auth = True
+
+    active_google_profile = {
+        "sub": "google-sub-1",
+        "email": "alice@example.com",
+        "email_verified": True,
+        "name": "Alice",
+        "picture": "https://example.com/alice.png",
+    }
+
+    class FakeResponse:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self) -> dict:
+            return self._payload
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url: str, data=None, **kwargs):
+            assert url == routes_auth.GOOGLE_TOKEN_URL
+            return FakeResponse(200, {"access_token": "google-access-tok"})
+
+        async def get(self, url: str, headers=None, params=None, **kwargs):
+            if url == routes_auth.GOOGLE_USERINFO_URL:
+                return FakeResponse(200, dict(active_google_profile))
+            if url == routes_auth.GOOGLE_TOKENINFO_URL:
+                return FakeResponse(
+                    200,
+                    {**active_google_profile, "aud": settings.google_client_id},
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(routes_auth.httpx, "AsyncClient", FakeAsyncClient)
+    # Silence httpx unused import check while confirming httpx was imported
+    assert httpx is not None
+
+    try:
+        # 1. Unauthenticated access to conversations & chat is rejected
+        assert (await client.get("/api/conversations")).status_code == 401
+        assert (
+            await client.post(
+                "/api/chat",
+                json={"model": "gpt-base", "message": "Hi", "stream": False},
+            )
+        ).status_code == 401
+
+        # 2. Invalid OAuth state redirects with error
+        r_bad_cb = await client.get(
+            "/api/auth/google/callback",
+            params={"code": "fake-code", "state": "tampered"},
+            follow_redirects=False,
+        )
+        assert r_bad_cb.status_code == 302
+        assert "#auth_error=" in r_bad_cb.headers["location"]
+
+        # 3. Alice completes Google OAuth redirect flow
+        r_login = await client.get("/api/auth/google/login", follow_redirects=False)
+        assert r_login.status_code == 302
+        parsed_google = urllib.parse.urlparse(r_login.headers["location"])
+        assert parsed_google.netloc == "accounts.google.com"
+        state = urllib.parse.parse_qs(parsed_google.query)["state"][0]
+
+        r_cb = await client.get(
+            "/api/auth/google/callback",
+            params={"code": "alice-code", "state": state},
+            follow_redirects=False,
+        )
+        assert r_cb.status_code == 302
+        redirect_loc = r_cb.headers["location"]
+        assert redirect_loc.startswith("http://localhost:5173/#token=")
+        alice_jwt = urllib.parse.unquote(redirect_loc.split("#token=", 1)[1])
+
+        # Verify /api/auth/me returns Alice's JWT claims
+        r_me = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {alice_jwt}"})
+        assert r_me.status_code == 200
+        assert r_me.json()["authenticated"] is True
+        assert r_me.json()["user"]["email"] == "alice@example.com"
+
+        # 4. Bob exchanges a Google ID token via POST /api/auth/google
+        active_google_profile = {
+            "sub": "google-sub-2",
+            "email": "bob@example.com",
+            "email_verified": True,
+            "name": "Bob",
+            "picture": "https://example.com/bob.png",
+        }
+        r_bob = await client.post("/api/auth/google", json={"id_token": "bob-id-token"})
+        assert r_bob.status_code == 200
+        bob_jwt = r_bob.json()["access_token"]
+
+        alice_headers = {"Authorization": f"Bearer {alice_jwt}"}
+        bob_headers = {"Authorization": f"Bearer {bob_jwt}"}
+
+        # 5. Alice chats and creates a conversation; Bob creates a different conversation
+        r_alice_chat = await client.post(
+            "/api/chat",
+            headers=alice_headers,
+            json={
+                "model": "gpt-base",
+                "message": "Binary search is",
+                "stream": False,
+                "generation": {"max_new_tokens": 4, "temperature": 0.0, "top_k": 0, "top_p": 1.0},
+            },
+        )
+        assert r_alice_chat.status_code == 200
+        alice_conv_id = r_alice_chat.json()["conversation_id"]
+
+        r_bob_conv = await client.post(
+            "/api/conversations",
+            headers=bob_headers,
+            json={"title": "Bob private chat", "model_key": "gpt-base"},
+        )
+        assert r_bob_conv.status_code == 200
+        bob_conv_id = r_bob_conv.json()["id"]
+
+        # 6. Strict per-user list and cross-user isolation on conversation & chat endpoints
+        alice_list = (await client.get("/api/conversations", headers=alice_headers)).json()
+        assert [c["id"] for c in alice_list["conversations"]] == [alice_conv_id]
+
+        bob_list = (await client.get("/api/conversations", headers=bob_headers)).json()
+        assert [c["id"] for c in bob_list["conversations"]] == [bob_conv_id]
+
+        assert (await client.get(f"/api/conversations/{alice_conv_id}", headers=bob_headers)).status_code == 404
+        assert (
+            await client.patch(
+                f"/api/conversations/{alice_conv_id}",
+                headers=bob_headers,
+                json={"title": "Hijacked"},
+            )
+        ).status_code == 404
+        assert (await client.delete(f"/api/conversations/{alice_conv_id}", headers=bob_headers)).status_code == 404
+        assert (
+            await client.get(f"/api/conversations/{alice_conv_id}/messages", headers=bob_headers)
+        ).status_code == 404
+        assert (
+            await client.post(
+                "/api/chat",
+                headers=bob_headers,
+                json={
+                    "model": "gpt-base",
+                    "conversation_id": alice_conv_id,
+                    "message": "Read Alice context",
+                    "stream": False,
+                },
+            )
+        ).status_code == 404
+        assert (
+            await client.post(
+                "/api/chat/stream",
+                headers=bob_headers,
+                json={
+                    "model": "gpt-base",
+                    "conversation_id": alice_conv_id,
+                    "message": "Read Alice context",
+                    "stream": True,
+                },
+            )
+        ).status_code == 404
+    finally:
+        settings.google_client_id = orig_client_id
+        settings.google_client_secret = orig_client_secret
+        settings.google_redirect_uri = orig_redirect
+        settings.frontend_url = orig_frontend
+        settings.enable_auth = orig_auth

@@ -41,13 +41,12 @@ export function App() {
 
   const {
     models,
-    loading: modelsLoading,
     switchingModelId,
     error: modelsError,
     loadModel,
     unloadModel,
     clearError: clearModelsError,
-  } = useModels();
+  } = useModels(undefined, { autoLoad: isAuthenticated });
 
   const {
     conversations,
@@ -212,15 +211,6 @@ export function App() {
     !activeConversationId ||
     (messages.length === 0 && !isGenerating && !isLoadingMessages);
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
-
-  if (modelsLoading && models.length === 0) {
-    return (
-      <div className={styles.loadingScreen}>
-        <div className={styles.loadingSpinner} />
-        <p>Loading models...</p>
-      </div>
-    );
-  }
 
   return (
     <div className={styles.app}>

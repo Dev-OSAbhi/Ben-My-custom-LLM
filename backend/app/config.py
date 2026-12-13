@@ -1,10 +1,13 @@
 """Backend configuration."""
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import List, Optional, Union
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 @dataclass
@@ -24,7 +27,7 @@ class Settings(BaseSettings):
     """Application settings from environment variables."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(_ROOT_ENV_FILE),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -83,13 +86,17 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     log_format: str = "json"
 
-    # Authentication (optional)
-    enable_auth: bool = False
+    # Authentication & Google OAuth
+    enable_auth: bool = True
     jwt_secret: str = "change-me-in-production"
     jwt_algorithm: str = "HS256"
     jwt_expiration_minutes: int = 60
     auth_demo_username: str = "admin"
     auth_demo_password: str = "change-me"
+    google_client_id: Optional[str] = None
+    google_client_secret: Optional[str] = None
+    google_redirect_uri: str = "http://localhost:8000/api/auth/google/callback"
+    frontend_url: str = "http://localhost:5173"
 
     # Rate limiting
     rate_limit_requests: int = 60

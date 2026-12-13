@@ -46,6 +46,7 @@ describe('App End-to-End Flow', () => {
     expect(screen.getByLabelText('Sign in with Google')).toBeInTheDocument();
     expect(screen.getByText('Sign in required')).toBeInTheDocument();
     expect(api.getConversations).not.toHaveBeenCalled();
+    expect(api.getModels).not.toHaveBeenCalled();
 
     const input = screen.getByLabelText('Message input');
     expect(input).toBeDisabled();
@@ -77,7 +78,7 @@ describe('App End-to-End Flow', () => {
     render(<App />);
 
     await waitFor(() => expect(screen.getByText('Alex')).toBeInTheDocument());
-    expect(screen.getByText('GPT Instruct (150M)')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('GPT Instruct (150M)')).toBeInTheDocument());
     expect(api.getConversations).toHaveBeenCalledTimes(1);
 
     const input = screen.getByLabelText('Message input');

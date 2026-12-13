@@ -30,8 +30,12 @@ services:
       QUEUE_LENGTH: ${QUEUE_LENGTH:-10}
       REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-300}
       MAX_NEW_TOKENS: ${MAX_NEW_TOKENS:-2048}
-      ENABLE_AUTH: ${ENABLE_AUTH:-false}
+      ENABLE_AUTH: ${ENABLE_AUTH:-true}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost/api/auth/google/callback}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
