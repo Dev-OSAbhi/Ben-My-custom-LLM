@@ -62,6 +62,7 @@ class ConversationService:
 
         return ConversationResponse(
             id=str(conversation.id),
+            user_id=str(conversation.user_id) if conversation.user_id else None,
             title=conversation.title,
             model_key=conversation.model_key,
             model_id=str(conversation.model_id) if conversation.model_id else None,
@@ -84,6 +85,7 @@ class ConversationService:
             conversations=[
                 ConversationResponse(
                     id=str(c.id),
+                    user_id=str(c.user_id) if c.user_id else None,
                     title=c.title,
                     model_key=c.model_key,
                     model_id=str(c.model_id) if c.model_id else None,
@@ -116,6 +118,7 @@ class ConversationService:
 
         return ConversationResponse(
             id=str(conversation.id),
+            user_id=str(conversation.user_id) if conversation.user_id else None,
             title=conversation.title,
             model_key=conversation.model_key,
             model_id=str(conversation.model_id) if conversation.model_id else None,
@@ -139,6 +142,7 @@ class ConversationService:
         message_count = await self.msg_repo.count_by_conversation(conv_uuid)
         return ConversationResponse(
             id=str(conversation.id),
+            user_id=str(conversation.user_id) if conversation.user_id else None,
             title=conversation.title,
             model_key=conversation.model_key,
             model_id=str(conversation.model_id) if conversation.model_id else None,

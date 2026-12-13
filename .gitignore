@@ -27,3 +27,6 @@ kaggle_output/
 *.pt
 *.bin
 *.db
+
+
+.github

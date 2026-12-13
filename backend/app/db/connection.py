@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncGenerator, Optional
 
+from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -61,10 +62,34 @@ class DatabaseManager:
             )
         return self._session_factory
 
+    @staticmethod
+    def _ensure_sqlite_schema(sync_conn) -> None:
+        inspector = inspect(sync_conn)
+        if "conversations" in inspector.get_table_names():
+            cols = {col["name"] for col in inspector.get_columns("conversations")}
+            if "user_id" not in cols:
+                sync_conn.execute(
+                    text(
+                        "ALTER TABLE conversations ADD COLUMN user_id CHAR(32) REFERENCES users(id) ON DELETE CASCADE"
+                    )
+                )
+                sync_conn.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_conversations_user_id ON conversations (user_id)"
+                    )
+                )
+                sync_conn.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_conversations_user_updated ON conversations (user_id, updated_at)"
+                    )
+                )
+
     async def create_tables(self):
         """Create all tables."""
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            if conn.dialect.name == "sqlite":
+                await conn.run_sync(self._ensure_sqlite_schema)
 
     async def drop_tables(self):
         """Drop all tables."""

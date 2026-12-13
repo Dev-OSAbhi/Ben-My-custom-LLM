@@ -80,7 +80,13 @@ def test_alembic_upgrade_and_downgrade(tmp_path: Path):
     sync_engine = create_engine(f"sqlite:///{db_file}")
     inspector = inspect(sync_engine)
     tables = set(inspector.get_table_names())
-    assert {"models", "conversations", "messages", "rate_limits", "alembic_version"}.issubset(tables)
+    assert {"users", "models", "conversations", "messages", "rate_limits", "alembic_version"}.issubset(
+        tables
+    )
+    conv_cols = {c["name"] for c in inspector.get_columns("conversations")}
+    assert "user_id" in conv_cols
+    user_cols = {c["name"] for c in inspector.get_columns("users")}
+    assert {"id", "google_sub", "email", "name", "picture", "role", "is_active"}.issubset(user_cols)
     sync_engine.dispose()
 
     command.downgrade(cfg, "base")
@@ -88,4 +94,50 @@ def test_alembic_upgrade_and_downgrade(tmp_path: Path):
     inspector = inspect(sync_engine)
     tables_after = set(inspector.get_table_names())
     assert "conversations" not in tables_after
+    assert "users" not in tables_after
     sync_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_user_scoped_conversation_repository_isolation(tmp_path: Path):
+    from backend.app.db import (
+        Conversation,
+        ConversationRepository,
+        DatabaseManager,
+        User,
+        UserRepository,
+    )
+
+    db_file = tmp_path / "user_scope_test.db"
+    db = DatabaseManager(f"sqlite+aiosqlite:///{db_file}")
+    await db.create_tables()
+
+    try:
+        async with db.session() as session:
+            user_repo = UserRepository(session)
+            conv_repo = ConversationRepository(session)
+
+            alice = await user_repo.create(
+                User(google_sub="google-sub-alice", email="alice@example.com", name="Alice")
+            )
+            bob = await user_repo.create(
+                User(google_sub="google-sub-bob", email="bob@example.com", name="Bob")
+            )
+
+            c_alice = await conv_repo.create(
+                Conversation(user_id=alice.id, title="Alice chat", model_key="gpt-base")
+            )
+            c_bob = await conv_repo.create(
+                Conversation(user_id=bob.id, title="Bob chat", model_key="gpt-base")
+            )
+
+            alice_list = list(await conv_repo.list(user_id=alice.id))
+            bob_list = list(await conv_repo.list(user_id=bob.id))
+            assert [c.id for c in alice_list] == [c_alice.id]
+            assert [c.id for c in bob_list] == [c_bob.id]
+            assert await conv_repo.count(user_id=alice.id) == 1
+            assert await conv_repo.get_by_id(c_bob.id, user_id=alice.id) is None
+            assert await conv_repo.delete(c_bob.id, user_id=alice.id) is False
+            assert await conv_repo.delete(c_alice.id, user_id=alice.id) is True
+    finally:
+        await db.close()

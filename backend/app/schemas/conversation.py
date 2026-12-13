@@ -37,6 +37,7 @@ class MessageResponse(BaseModel):
 class ConversationResponse(BaseModel):
     """Conversation response."""
     id: str
+    user_id: Optional[str] = None
     title: Optional[str] = None
     model_key: str
     model_id: Optional[str] = None

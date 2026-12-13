@@ -8,7 +8,43 @@ from sqlalchemy import delete, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from backend.app.db.models import Conversation, Message, MessageStatus, Model, RateLimitEntry
+from backend.app.db.models import Conversation, Message, MessageStatus, Model, RateLimitEntry, User
+
+
+class UserRepository:
+    """Repository for user operations."""
+
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def create(self, user: User) -> User:
+        self.session.add(user)
+        await self.session.flush()
+        await self.session.refresh(user)
+        return user
+
+    async def get_by_id(self, user_id: UUID) -> Optional[User]:
+        result = await self.session.execute(select(User).where(User.id == user_id))
+        return result.scalar_one_or_none()
+
+    async def get_by_google_sub(self, google_sub: str) -> Optional[User]:
+        result = await self.session.execute(select(User).where(User.google_sub == google_sub))
+        return result.scalar_one_or_none()
+
+    async def get_by_email(self, email: str) -> Optional[User]:
+        result = await self.session.execute(select(User).where(User.email == email))
+        return result.scalar_one_or_none()
+
+    async def update(self, user_id: UUID, **kwargs) -> Optional[User]:
+        user = await self.get_by_id(user_id)
+        if user:
+            for key, value in kwargs.items():
+                if hasattr(user, key):
+                    setattr(user, key, value)
+            user.updated_at = datetime.utcnow()
+            await self.session.flush()
+            await self.session.refresh(user)
+        return user
 
 
 class ModelRepository:
@@ -71,24 +107,38 @@ class ConversationRepository:
         await self.session.refresh(conversation)
         return conversation
 
-    async def get_by_id(self, conversation_id: UUID) -> Optional[Conversation]:
-        result = await self.session.execute(
+    async def get_by_id(
+        self,
+        conversation_id: UUID,
+        user_id: Optional[UUID] = None,
+    ) -> Optional[Conversation]:
+        query = (
             select(Conversation)
             .options(selectinload(Conversation.messages))
             .where(Conversation.id == conversation_id)
         )
+        if user_id is not None:
+            query = query.where(Conversation.user_id == user_id)
+        result = await self.session.execute(query)
         return result.scalar_one_or_none()
 
-    async def get_with_messages(self, conversation_id: UUID) -> Optional[Conversation]:
-        return await self.get_by_id(conversation_id)
+    async def get_with_messages(
+        self,
+        conversation_id: UUID,
+        user_id: Optional[UUID] = None,
+    ) -> Optional[Conversation]:
+        return await self.get_by_id(conversation_id, user_id=user_id)
 
     async def list(
         self,
         limit: int = 50,
         offset: int = 0,
         model_key: Optional[str] = None,
+        user_id: Optional[UUID] = None,
     ) -> Sequence[Conversation]:
         query = select(Conversation).order_by(desc(Conversation.updated_at))
+        if user_id is not None:
+            query = query.where(Conversation.user_id == user_id)
         if model_key:
             query = query.where(Conversation.model_key == model_key)
         query = query.limit(limit).offset(offset)
@@ -105,15 +155,26 @@ class ConversationRepository:
         )
         return {row[0]: int(row[1]) for row in result.all()}
 
-    async def count(self, model_key: Optional[str] = None) -> int:
+    async def count(
+        self,
+        model_key: Optional[str] = None,
+        user_id: Optional[UUID] = None,
+    ) -> int:
         query = select(func.count(Conversation.id))
+        if user_id is not None:
+            query = query.where(Conversation.user_id == user_id)
         if model_key:
             query = query.where(Conversation.model_key == model_key)
         result = await self.session.execute(query)
         return int(result.scalar_one())
 
-    async def update(self, conversation_id: UUID, **kwargs) -> Optional[Conversation]:
-        conversation = await self.get_by_id(conversation_id)
+    async def update(
+        self,
+        conversation_id: UUID,
+        user_id: Optional[UUID] = None,
+        **kwargs,
+    ) -> Optional[Conversation]:
+        conversation = await self.get_by_id(conversation_id, user_id=user_id)
         if conversation:
             for key, value in kwargs.items():
                 if hasattr(conversation, key):
@@ -123,8 +184,12 @@ class ConversationRepository:
             await self.session.refresh(conversation)
         return conversation
 
-    async def delete(self, conversation_id: UUID) -> bool:
-        conversation = await self.get_by_id(conversation_id)
+    async def delete(
+        self,
+        conversation_id: UUID,
+        user_id: Optional[UUID] = None,
+    ) -> bool:
+        conversation = await self.get_by_id(conversation_id, user_id=user_id)
         if conversation:
             await self.session.delete(conversation)
             await self.session.flush()

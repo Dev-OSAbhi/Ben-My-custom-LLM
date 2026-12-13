@@ -43,6 +43,36 @@ class MessageStatus(str, Enum):
     FAILED = "failed"
 
 
+class UserRole(str, Enum):
+    USER = "user"
+    ADMIN = "admin"
+
+
+class User(Base):
+    """Authenticated user account table (e.g., Google OAuth users)."""
+
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    google_sub: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False, index=True)
+    name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    picture: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    role: Mapped[str] = mapped_column(String(50), default=UserRole.USER.value, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    conversations: Mapped[List["Conversation"]] = relationship(
+        "Conversation",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+
+
 class Model(Base):
     """Model registry table."""
 
@@ -84,6 +114,12 @@ class Conversation(Base):
     __tablename__ = "conversations"
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     title: Mapped[Optional[str]] = mapped_column(String(500))
     model_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("models.id"), nullable=True
@@ -94,12 +130,17 @@ class Conversation(Base):
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow
     )
 
+    user: Mapped[Optional["User"]] = relationship("User", back_populates="conversations")
     model: Mapped[Optional["Model"]] = relationship("Model", back_populates="conversations")
     messages: Mapped[List["Message"]] = relationship(
         "Message",
         back_populates="conversation",
         cascade="all, delete-orphan",
         order_by="Message.created_at",
+    )
+
+    __table_args__ = (
+        Index("ix_conversations_user_updated", "user_id", "updated_at"),
     )
 
 
@@ -209,6 +250,7 @@ class ConversationUpdate(BaseModel):
 
 class ConversationResponse(ConversationBase):
     id: str
+    user_id: Optional[str] = None
     model_id: Optional[str] = None
     created_at: datetime
     updated_at: datetime

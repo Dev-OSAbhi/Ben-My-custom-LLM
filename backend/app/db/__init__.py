@@ -27,20 +27,25 @@ from .models import (
     ModelCreate,
     ModelResponse,
     RateLimitEntry,
+    User,
+    UserRole,
 )
 from .repositories import (
     ConversationRepository,
     MessageRepository,
     ModelRepository,
     RateLimitRepository,
+    UserRepository,
 )
 
 __all__ = [
     "Base",
     "Model",
+    "User",
     "Conversation",
     "Message",
     "RateLimitEntry",
+    "UserRole",
     "MessageRole",
     "MessageStatus",
     "ModelBase",
@@ -61,6 +66,7 @@ __all__ = [
     "init_db",
     "close_db",
     "ModelRepository",
+    "UserRepository",
     "ConversationRepository",
     "MessageRepository",
     "RateLimitRepository",
