@@ -367,3 +367,27 @@ def test_normalize_async_url_for_neon_and_hosted_postgres():
 def test_alembic_ini_defers_to_settings_database_url():
     cfg = Config("backend/alembic.ini")
     assert not cfg.get_main_option("sqlalchemy.url")
+
+
+def test_settings_parses_plain_and_json_cors_origins(tmp_path: Path, monkeypatch):
+    from pydantic_settings import DotEnvSettingsSource
+
+    from backend.app.config import Settings
+
+    plain_env = tmp_path / "plain.env"
+    plain_env.write_text("CORS_ORIGINS=https://ben-my-custom-llm.vercel.app,http://localhost:5173\n")
+    plain_data = DotEnvSettingsSource(Settings, env_file=plain_env)()
+    assert Settings.model_validate(plain_data).cors_origins == [
+        "https://ben-my-custom-llm.vercel.app",
+        "http://localhost:5173",
+    ]
+
+    json_env = tmp_path / "json.env"
+    json_env.write_text('CORS_ORIGINS=["https://ben-my-custom-llm.vercel.app"]\n')
+    json_data = DotEnvSettingsSource(Settings, env_file=json_env)()
+    assert Settings.model_validate(json_data).cors_origins == [
+        "https://ben-my-custom-llm.vercel.app"
+    ]
+
+    monkeypatch.setenv("CORS_ORIGINS", "https://ben-my-custom-llm.vercel.app")
+    assert Settings().cors_origins == ["https://ben-my-custom-llm.vercel.app"]
